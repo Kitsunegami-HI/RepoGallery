@@ -1,0 +1,71 @@
+{
+  "id": "starbloom",
+  "repo": "Kitsunegami-HI/StarbloomOrchestra",
+  "url": "https://github.com/Kitsunegami-HI/StarbloomOrchestra",
+  "title": "Starbloom Orchestra（星辰花楽団）",
+  "reading": "スターブルーム・オーケストラ",
+  "tagline": "Minecraftに、丸ごと一つの楽団を。",
+  "summary": "Minecraft 26.1.2（NeoForge）に、演奏できる楽器をまとめて追加するMODです。グランドピアノやパイプオルガン、チェロやティンパニから篠笛・尺八・神楽鈴までを、コンピューターキーボードやMIDI、穴あき紙テープで演奏できます。プレイヤーやモブ、東方リトルメイドのメイドが楽器の前に座り、指揮棒で楽団全体をまとめることもできます。",
+  "highlights": [
+    "鍵盤・弦・管・打楽器から和楽器まで、演奏できる楽器を多数収録",
+    "MIDIキーボードやMIDIファイル、穴あき紙テープで演奏できる",
+    "プレイヤーもモブもメイドも楽団員に。指揮棒で全体を指揮"
+  ],
+  "tech": [
+    "Java",
+    "NeoForge",
+    "Minecraft 26.1.2",
+    "MIDI入力",
+    "Python製ツール",
+    "GLSL"
+  ],
+  "talking_points": [
+    "グランドピアノ、ハープ、パイプオルガン、チェロ、ティンパニなどのほか、篠笛・尺八・神楽鈴も収録されています。",
+    "コンピューターキーボード、MIDIキーボード、穴あき紙テープ、取り込んだMIDIファイルの4通りで演奏できます。",
+    "プレイヤー、モブ、東方リトルメイドのメイドが琴凳に座ったり工位に立ったりして、指揮棒で楽団を指揮できます。",
+    "導入はjarをmodsフォルダに入れるだけ。前提MODは不要で、「思索」用のPonderライブラリはjarに同梱されています。",
+    "任意で「音楽ホール音源」のzipをresourcepacksに入れて有効にすると、録音された楽器音で演奏できます。録音の出典とライセンスはCREDITS.mdにあります。",
+    "東方リトルメイドを入れていると、メイドが琴凳に座り工位に立ったとき演奏姿勢をとります。",
+    "Logos付属「錬金釜」は0.12.0以降このMODに依存し、付属の精霊・神狐・霊猫も楽手になれます。",
+    "コードと自作美術・合成サンプルはMITライセンスで、音楽ホール音源の録音サンプルはそれぞれのライセンスに従います。"
+  ],
+  "faq": [
+    {
+      "q": "前提となるMODは必要ですか？",
+      "a": "不要です。jarをmodsフォルダに入れるだけで動き、「思索」に使うPonderライブラリもjarに同梱されています。"
+    },
+    {
+      "q": "録音された楽器音で演奏できますか？",
+      "a": "本体に含まれるのは自前で合成した楽器音です。録音音源を使いたい場合は、配布される音楽ホール音源のzipをresourcepacksに入れ、オプションのリソースパックで有効にします。"
+    },
+    {
+      "q": "東方リトルメイドは必須ですか？",
+      "a": "任意です。導入すると、メイドが琴凳に座ったり工位に立ったりしたときに演奏姿勢をとるようになります。"
+    }
+  ],
+  "description": "Playable instruments for Minecraft 26.1 (NeoForge): keyboards, harp, pipe organ, strings, winds, percussion, punched music rolls, MIDI and a conductable orchestra.",
+  "topics": [],
+  "homepage": "",
+  "stats": {
+    "stars": 0,
+    "forks": 0,
+    "language": "Java",
+    "updated_at": "2026-11-20",
+    "languages": {
+      "Java": 72.0,
+      "Python": 27.8,
+      "GLSL": 0.2
+    }
+  },
+  "cover": null,
+  "video": null,
+  "readme_excerpt": "# 星辰花乐团 Starbloom Orchestra\n\nMinecraft 26.1.2 / NeoForge 的乐器模组：可以演奏的三角钢琴、竖琴、管风琴、大键琴、钢片琴、钟琴、管钟、大提琴、低音提琴、\n定音鼓、大鼓、小军鼓、吊镲、三角铁，手持的小提琴、中提琴、长笛、双簧管、巴松管、小号，和乐器篠笛、尺八、神乐铃；用电脑键盘、MIDI 键盘、打孔纸带或\n导入的 MIDI 文件演奏。玩家、生物和车万女仆可以坐上琴凳、站上工位，拿指挥棒指挥整个乐团。\n\nPlayable instruments for Minecraft 26.1.2 (NeoForge): grand piano, harp, pipe organ, harpsichord, celesta, glockenspiel,\ntubular bells, cello, double bass, timpani, orchestral percussion, handheld strings, winds and trumpet, and the Japanese\nshinobue, shakuhachi and kagura suzu. Play them with the\ncomputer keyboard, a MIDI keyboard, punched music rolls or imported MIDI files; seat players, mobs and Touhou Little Maid maids\nat benches and posts and conduct the orchestra with a baton.\n\n## 安装\n\n把 `starbloom_orchestra-.jar` 放进 `mods`。不需要别的前置模组（「思索」用的 Ponder 库打包在 jar 里）。\n\n- **音乐厅音源**（可选）：模组本体只带自己合成的乐器音；想要录音，把 `starbloom_orchestra-concert_hall-.zip` 放进\n  `resourcepacks` 并在「选项 → 资源包」里启用。录音的来源和协议见 CREDITS.md。\n- **车万女仆**（可选）：装了车万女仆时，女仆坐上琴凳、站上工位会摆演奏姿势。\n- **Logos 附属「炼金釜」**：附属从 0.12.0 起依赖本模组，附属里的精灵、神狐、灵猫也能当乐手。这些乐器以前就在附属里，\n  老存档读档时自动换成本模组的（放下的乐器、纸带、指挥棒都在）；乐器的客户端设置要在 `starbloom_orchestra-client.toml` 里重新设一次。\n\n游戏里鼠标停在乐器、琴凳、指挥台上按住 **W**，看「思索」场景讲琴凳归哪件乐器、乐手站在哪、管风琴怎么搭（docs/PONDER.md）。\n\n玩法和每件乐器的做法见 docs/ORCHESTRA.md（乐团、工位、指挥）、\ndocs/HEXENWALD_INSTRUMENTS.md（第一批乐器、打孔纸带、MIDI）、docs/PIPE_ORGAN.md（管风琴）、\ndocs/JAPANESE_INSTRUMENTS.md（篠笛、尺八、神乐铃）。\n\n## 构建与测试\n\n第一次构建前先编译「思索」用的 Ponder（官方发布的版本在 26.1 上用不了，从上游源码编译到 `libs/ponder-maven`，见 docs/PONDER.md 第 4 节）：\n\n[コード省略]\n\n发布用的 jar 要带着车万女仆的 jar 编译（`-Ptlm_jar=` 或放到 `libs/touhoulittlemaid.jar`），否则女仆的演奏姿势不在 jar 里。\n模型、贴图、合成采样和录音资源包由 `tools/` 下的脚本生成，见 docs/INSTRUMENT_ART.md、\ndocs/INSTRUMENT_SAMPLES.md。验证记录见 VERIFICATION.md。\n\n## 协议\n\n代码和自制美术、合成采样以 MIT 发布。「音乐厅音源」资源包里的录音采样按各自的协议使用，见 CREDITS.md。",
+  "repo_meta": {},
+  "source": {
+    "pushed_at": "2026-11-20T09:57:45Z",
+    "default_branch": "main"
+  },
+  "generated_at": "2026-12-02T07:33:13+00:00",
+  "model": "deepseek-flash",
+  "private": false
+}

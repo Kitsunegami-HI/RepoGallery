@@ -1,0 +1,71 @@
+{
+  "id": "cogito",
+  "repo": "Kitsunegami-HI/Cogito",
+  "url": "https://github.com/Kitsunegami-HI/Cogito",
+  "title": "Cogito",
+  "reading": "コギト",
+  "tagline": "本物のクライアントでマイクラを遊ぶAI",
+  "summary": "Cogitoは、本物のMinecraftクライアントをAIに操作させる純クライアントMODです。AIは画面を見て計画を立て、技能と反射で動き、人間はF8を押すだけでいつでも操作を取り戻せます。名前は「我思う、ゆえに我在り」をもじった「我思う、ゆえに我遊ぶ」に由来します。",
+  "highlights": [
+    "AIが画面を見て計画し、技能と反射で実際に手を動かす",
+    "F8ひとつで人間がいつでも操作を取り戻せる",
+    "外部AIからMCPやWebSocketの「リンク」で目標を渡せる"
+  ],
+  "tech": [
+    "Java",
+    "NeoForge 26.1.2 / 1.21.1",
+    "Forge 1.20.1",
+    "MCP (Streamable HTTP)",
+    "WebSocketリンク",
+    "Baritone内蔵"
+  ],
+  "talking_points": [
+    "純クライアントMODなのでサーバー側に導入する必要がなく、導入はmodsフォルダにjarを置くだけです。",
+    "AI制御中は本物のキーボードとマウス入力が遮断され、有効なのはF8だけ。人間がいつでも割り込めます。",
+    "鉄のツルハシ入手のような定番作業は、モデルを呼ばない技能が依存関係を自動で解いて最後まで実行します。",
+    "設計図による建築では、材料と所要時間を先に見積もり、コードが材料集めと設置を1ブロックずつ進めます。",
+    "危険時の反撃・逃走・食事・水中での息継ぎ・溶岩からの脱出・自動リスポーンは、モデルを介さない反応層が担当します。",
+    "外部AIはMCP（既定は127.0.0.1:25599/mcp）で目標設定や状態取得、スクリーンショット取得ができます。",
+    "リンク機能ではCogito側からWebSocketでエージェントサーバーへ接続し、AstrBot用プラグインも公開されています。",
+    "APIキーはゲームフォルダではなくユーザー設定ディレクトリに保存され、画面では末尾4桁しか表示されません。"
+  ],
+  "faq": [
+    {
+      "q": "AIが暴走したら止められますか？",
+      "a": "F8を押せば人間がいつでも操作を取り戻せます。一度取り戻すとAIや外部プログラムは再び奪うことができません。また目標ごとに推定費用の上限があり、超えると停止します。"
+    },
+    {
+      "q": "マルチプレイのサーバーでも使えますか？",
+      "a": "はい。クライアント専用MODなのでサーバーに導入する必要はありません。サーバー上では見えている鉱石だけを掘る設定が既定で有効です。"
+    },
+    {
+      "q": "どのAIモデルを使えますか？",
+      "a": "Anthropic（Claude）、OpenAI互換（OpenAIやOllama、LM Studio、vLLMなど）、Geminiに対応しています。計画層と実行層で別々の提供元やモデルを選べます。"
+    }
+  ],
+  "description": "An AI that plays Minecraft through a real client: planning, skills, reflexes and vision (NeoForge 26.1.2 mod)",
+  "topics": [],
+  "homepage": "",
+  "private": false,
+  "stats": {
+    "stars": 0,
+    "forks": 0,
+    "language": "Java",
+    "updated_at": "2026-12-02",
+    "languages": {
+      "Java": 96.7,
+      "Python": 2.9,
+      "PowerShell": 0.4
+    }
+  },
+  "cover": "/media/cogito/cover.png",
+  "video": null,
+  "readme_excerpt": "# Cogito\n\nErgo Ludo — 我思，故我游。\n\n把一个真实的 Minecraft 客户端交给 AI 操作——看得见画面、会规划建造、能本能求生，你随时按 F8 拿回控制权。\n\nAn AI that plays Minecraft through a real client: plans, skills, reflexes and vision, with the person able to take back control at any time. NeoForge 26.1.2, NeoForge 1.21.1 and Forge 1.20.1, client only.\n\n[](https://github.com/Kitsunegami-HI/Cogito/releases)\n\n这是什么 · 下载与安装 · 配置模型 · 怎么玩 · 连接外部 AI · 常用设置 · 技术细节与开发\n\n---\n\n## 这是什么\n\nCogito 是一个**纯客户端模组**（只需装在客户端，服务器不用装），把真实的 Minecraft 客户端交给 AI 操作。适用于 **NeoForge 26.1.2**、**NeoForge 1.21.1** 和 **Forge 1.20.1**。\n\n名字取自「我思故我在」（*Cogito, ergo sum*），在这里化为「我思，故我游」（*Ergo Ludo*），和编程法术模组 Logos 成对：Logos 是写成法术的言语，Cogito 是会思考、会动手的玩家。0.2.0 及以前叫 AI Player，见从旧版本（AI Player）升级。\n\n- **真人随时能接管**：AI 控制时，真实键鼠被屏蔽，只有 **F8** 有效；真人可以一直看屏幕并随时按 F8 拿回控制权。\n- **真实键鼠与界面操作**：大部分操作走真实按键；合成、背包、箱子、交易都打开真实界面，光标逐格移动。\n- **游戏内 computer use**：接口没有定义的东西，AI 可以看屏幕、移动光标、点击和打字。\n- **看得见画面**：规划和执行都会直接收到游戏画面，不用模型主动要求。\n- **不用模型的技能与蓝图建造**：`obtain minecraft:iron_pickaxe` 一条调用就能从空手一路做到铁镐；蓝图建造会先统计材料与耗时，决定开工后由代码收集并逐块建造。\n- **不靠模型的反应层**：遇险反击、逃跑、进食、水下上浮换气、爬出岩浆、自动重生。\n- **支持其他 mod 的物品使用声明**：mod 可以直接写说明和动作，告诉 AI 物品或方块怎么用。\n- **连接外部 AI**：支持本机 MCP 接入，也可通过长连「链路」接入 AstrBot（astrbot_plugin_cogito）或其他 agent 服务器。\n- **可选的数据集模块**：AI 玩的时候把 VLA 训练数据传到对象存储。它是单独的 mod，不在这个仓库里，见接入 VLA 与训练数据。\n\n## 下载与安装\n\n### 1. 下载编译好的版本\n\n前往 **GitHub Releases**，按你的 Minecraft 版本和加载器下载对应的 jar：\n\n| Minecraft 版本 | 加载器 | 下载文件名 |\n| --- | --- | --- |\n| `26.1.2` | NeoForge | `cogito-0.3.0.jar` |\n| `1.21.1` | NeoForge | `cogito-0.3.0+mc1.21.1.jar` |\n| `1.20.1` | Forge | `cogito-0.3.0+mc1.20.1-forge.jar` |\n\n### 2. 放入 `mods` 文件夹\n\n把下载好的本体 jar 放进游戏目录的 `mods` 文件夹即可（无需装在服务端）。启动游戏后，按 **F9** 配置模型即可开始使用。\n\n### 安装说明\n\n- **已内置 Baritone，不用另装**：三个版本的 jar 里都已经原样内嵌了对应版本的 Baritone（26.1.2 带 `1.18.0`，1.21.1 带 `1.11.3`，1.20.1 带 `1.10.5`）。如果你想用自己放进 `mods` 的 Baritone，完全没关系：两份的 mod id 相同，加载器会自动使用 `mods` 里的那份、跳过自带的，无论版本新旧都不会冲突。没有 Baritone 时 `goto` 只能直线走，`collectBlock` 不可用。\n- **关于文件大小**：本体 jar 约 116 MB，几乎全部是内置的三家模型官方 SDK（OpenAI 约 75 MB、Anthropic 约 39 MB、Gemini 连同 Google 依赖约 12 MB），不需要玩家额外安装前置库。\n- **`cogito-api` 不用装**：如果 Release 里附带了 `cogito-api` jar，那是给其他 mod 编译用的，玩家不需要放进 `mods`。\n- **从源码自行构建**：见后文从源码构建与多版本开发。\n\n## 配置模型\n\n进入游戏后按 **F9**（或者在模组列表里点击 Cogito 的「配置」按钮），打开模型设置界面。\n\nCogito 由**规划层**和**执行层**协作：两层可以各自选一个提供商、一个模型和思考强度——例如规划层用推理能力更强的模型，执行层用更便宜、支持看图的模型。\n\n### 支持的提供商\n\n每类都直接走厂商自己的 Java SDK，同一类也可以添加多个（比如两个不同的 OpenAI 兼容服务器）：\n\n| 类型 | SDK | 能接什么 |\n| --- | --- | --- |\n| Anthropic | `com.anthropic:anthropic-java` | Claude。自适应思考、思考强度、结构化输出、提示缓存都用上了 |\n| OpenAI 兼容 | `com.openai:openai-java`（Chat Completions） | OpenAI，以及所有兼容它接口的服务：中转、Ollama、LM Studio、vLLM、其他厂商的兼容接口。填接口地址即可 |\n| Gemini | `com.google.genai:google-genai` | Google Gemini。思考摘要和思考签名会原样传回 |\n\n### 在设置界面填写并测试\n\n1. 上半部分选择**规划层**和**执行层**各自使用的提供商、模型名和思考强度。\n2. 下半部分编辑每个提供商：名称、接口地址、密钥、密钥环境变量、是否发送图片、价格。\n3. 点击**测试连接**：界面会列出这个密钥能用的模型，并让用到该提供商的那一层模型回一个词。\n4. 点击**保存**写入配置。如果真人发 `!ai` 时缺密钥或模型，目标不会开始，游戏会直接弹出这个界面并提示缺什么。\n\n### 密钥存放与查找顺序\n\n密钥存放参考了 Logos 书灵：**不放在游戏目录里，也不从游戏目录读**。设置和密钥都保存在用户自己的设置目录（Windows 是 `%APPDATA%\\cogit",
+  "repo_meta": {},
+  "source": {
+    "pushed_at": "2026-12-02T13:55:37Z",
+    "default_branch": "main"
+  },
+  "generated_at": "2026-12-03T06:28:55+00:00",
+  "model": "deepseek-flash"
+}

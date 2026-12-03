@@ -1,0 +1,26 @@
+[project]
+name = "repogallery"
+version = "0.1.0"
+description = "Turn GitHub repositories into an interactive exhibition hall with an AI VRM guide."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "openai>=1.40",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    # FishAudio lightweight HTTP client (no torch). Date-style versions were yanked; use >=1.0.0.
+    "fish-audio-sdk>=1.0.0",
+]
+
+[project.scripts]
+repogallery = "repogallery.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["repogallery"]

@@ -1,0 +1,167 @@
+# RepoGallery wire protocol (v1)
+
+Single source of truth for the browser (`web/`) ↔ Python backend (`repogallery/`).
+Backend default: `http://127.0.0.1:8770`. In dev, Vite (`:5173`) proxies `/api`, `/ws`,
+`/assets`, `/media` to the backend.
+
+## HTTP
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/api/health` | `{status:"ok", providers:{llm:bool, tts:bool, asr:bool}}` |
+| GET | `/api/gallery` | `GalleryPayload` (below) |
+| POST | `/api/reload` | reloads `gallery.yaml` + exhibit cards → `{ok:true}` |
+| GET | `/assets/*` | files from the repo's `assets/` (VRM, VRMA, demo videos) |
+| GET | `/media/*` | files from `data/media/` (covers downloaded at ingest) |
+
+```ts
+interface GalleryPayload {
+  site: { title: string; subtitle?: string; owner?: string; language: string }
+  guide: { name: string; vrm_url: string; idle_animation_url: string | null;
+           expressions: string[] }            // whitelist of VRM presets
+  modes: {
+    exhibition: { mic: 'ptt' | 'off'; greet_on_enter: boolean }
+    presentation: { mic: 'ptt' | 'off'; show: ShowSummary | null }
+  }
+  exhibits: ExhibitCard[]                     // gallery.yaml order, then data/added.json
+  live_add: { enabled: boolean; reserve: number }  // empty frames kept for live-added exhibits
+}
+
+interface ExhibitCard {
+  id: string                                  // stable, from gallery.yaml
+  repo: string                                // "owner/name"
+  url: string                                 // GitHub html url
+  title: string
+  tagline: string                             // one line
+  summary: string                             // 2–3 sentences
+  highlights: string[]                        // ≤ 3 short bullets
+  tech: string[]                              // languages / frameworks
+  stats: { stars: number; language: string | null; updated_at: string | null;
+           languages?: Record<string, number> }  // share in %, top 6
+  cover: string | null                        // same-origin URL (/media/...) or null
+  video: string | null                        // optional looping video for the frame
+  demo: { kind: 'url' | 'video' | 'command'; label?: string } | null
+  ready: boolean                              // false = placeholder (not ingested yet)
+  added?: boolean                             // added at runtime (live add / `repogallery add`)
+  code?: boolean                              // the guide can search / read its source
+}
+
+interface ShowSummary { title: string; duration_min: number; beats: BeatInfo[] }
+interface BeatInfo {
+  index: number; id: string; title: string
+  lead: 'guide' | 'presenter'                 // who speaks first in this beat
+  presenter: string                           // what the presenter roughly says (teleprompter)
+  goal: string                                // what the guide should get across
+  focus: string | null                        // exhibit id the camera goes to
+  demo: string | null                         // exhibit id whose demo opens after the guide's line
+  add_repo?: string | null                    // live add: this repository becomes an exhibit in the beat
+  code?: boolean                              // the guide may search / read exhibit source in the beat
+}
+```
+
+## WebSocket `/ws`
+
+Text frames are JSON objects with a `type`. Binary frames are audio.
+
+### Client → server
+
+| type | fields | meaning |
+|---|---|---|
+| `hello` | `mode: 'exhibition'\|'presentation'`, `lang?` | first message; server answers `ready` (+ `show.state` in presentation) |
+| `greet` | — | guide greets the visitor at the entrance |
+| `visit` | `exhibit_id` | visitor picked an exhibit: server sends `ui.command focus` at once, then the guide introduces it |
+| `text` | `text` | typed question / line |
+| *(binary)* | WAV bytes | one utterance, may be split over several frames |
+| `audio.end` | — | commits the buffered WAV → ASR → turn (`transcript.user` is echoed) |
+| `interrupt` | — | stop the guide now (cancels LLM + TTS) |
+| `cue` | `action: 'go'\|'next'\|'prev'\|'goto'`, `index?` | presentation control (see below) |
+| `demo.closed` | `exhibit_id` | the visitor closed a demo overlay |
+| `exhibit.add` | `repo` (`owner/name` or GitHub URL) | **owner only**: add a repository live (react → card streams in → intro) |
+| `exhibit.reset` | — | **owner only**: remove every live-added exhibit (rehearsal reset) |
+
+Owner-only messages are accepted only from a WebSocket on the same machine (loopback) and
+only when `live_add.enabled` is on; otherwise the server answers `error {code:'forbidden'|'live_add'}`.
+
+### Server → client
+
+Every server message also carries `turn` (int, increases with each guide turn). After the
+client sends `interrupt` it ignores `sentence`, `ui.command`, `audio.end`, `message.*` from
+turns older than the next one, and the binary frames that follow such a `sentence` — audio
+of the interrupted turn that is still in flight never plays.
+
+| type | fields | meaning |
+|---|---|---|
+| `ready` | `mode`, `guide_name` | session ready |
+| `status` | `state: 'idle'\|'thinking'\|'speaking'` | guide state |
+| `transcript.user` | `text` | ASR result of the last utterance |
+| `message.delta` | `text` | raw LLM text delta (may contain `[tags]`; strip for display) |
+| `sentence` | `seq`, `text`, `emotion` | **sent right before that sentence's audio bytes.** `text` is clean subtitle text, `emotion` is one of the whitelisted presets or `null` |
+| *(binary)* | mp3 bytes | guide voice; sentences arrive strictly in order, append to one MSE buffer |
+| `ui.command` | `action`, … | see below; **ordered in the same stream as sentences/audio** |
+| `message.end` | `text` | turn finished; `text` = full clean reply |
+| `audio.end` | — | no more audio for this turn |
+| `show.state` | `ShowState` | presentation pointer changed |
+| `error` | `code`, `message` | |
+| `exhibit.pending` | `id`, `repo`, `title` | live add started: the first empty frame becomes this exhibit |
+| `exhibit.progress` | `id`, `stage`, … | `meta` (`stats`, `description`…), `media` (`cover`, `video`), `text` (partial `title`/`reading`/`tagline`/`summary`/`highlights`/`tech`, strings may be cut off), `code` (`files`) |
+| `exhibit.added` | `exhibit: ExhibitCard` | the card is finished |
+| `exhibit.failed` | `id`, `message` | live add failed; the frame is empty again |
+| `exhibit.removed` | `id` | a live-added exhibit was removed |
+
+`exhibit.*` messages go to **every** connected browser and are applied immediately (not on the
+audio timeline, never dropped as stale).
+
+`ui.command` actions:
+
+| action | fields | client effect |
+|---|---|---|
+| `focus` | `exhibit_id` (`null` = entrance/overview) | camera + guide move to that station, info card opens |
+| `demo.open` | `exhibit_id`, `kind: 'url'\|'video'\|'native'`, `url?`, `title?` | open the demo overlay (`native` = launched outside the browser, just show a toast) |
+| `demo.close` | — | close the demo overlay |
+| `emotion` | `name` | set an expression outside of a sentence |
+| `code.search` | `exhibit_id`, `repo`, `query`, `files`, `lines`, `hits: {path,line,text}[]` | show the guide's code search results |
+| `code.show` | `exhibit_id`, `repo`, `path`, `start`, `end`, `total`, `lines: string[]` | show the source she is reading (replaces the info card until the next question or move) |
+
+**Timing rule (client):** `sentence` and `ui.command` are *timeline markers*. If guide audio is
+queued/playing, the client defers them until playback reaches the point where they were
+received (`AudioEngine.mark`). If nothing is queued they run immediately. This keeps
+subtitles, expressions and camera moves in sync with the voice.
+
+### Presentation control
+
+```ts
+interface ShowState {
+  index: number                 // current beat (0-based); == total when finished
+  total: number
+  beat: BeatInfo | null
+  next: BeatInfo | null
+  running: boolean              // a beat turn is in progress
+}
+```
+
+- `cue {action:'go'}` runs the current beat with no presenter input (guide-led beat).
+- A presenter utterance (`text`, or `audio.end`) while in presentation mode runs the current
+  beat with the presenter's words as input.
+- After a beat's turn finishes the server advances `index` and sends `show.state`.
+- `cue next|prev|goto` only moves the pointer (no speech) and sends `show.state`.
+- Beat actions are deterministic: `focus` is sent before the guide speaks, `demo` after.
+- `add_repo` beat: the live add starts with the beat (`exhibit.pending`, camera to the empty
+  frame), the guide reacts, waits for `exhibit.added` (status `thinking`), then introduces it.
+  The beat counts as done after the introduction.
+- `code: true` beat: the guide gets the code tools; a work named in the presenter's words is
+  focused first.
+
+Client key map (stage window and presenter console):
+
+| key | action |
+|---|---|
+| PageDown / → / Space | **advance**: if recording → stop & send; else if beat.lead = presenter → start recording; else `cue go` |
+| PageUp / ← | `cue prev` |
+| Esc / `.` / `b` | `interrupt` (+ cancel recording) |
+
+The presenter console (`presenter.html`) talks to the stage window over
+`BroadcastChannel('repogallery-show')`:
+
+- stage → console: `{kind:'state', show: ShowState|null, status, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: {id, repo, label, state:'working'|'done'|'failed'}|null}`
+- console → stage: `{kind:'cmd', cmd: 'advance'|'prev'|'interrupt'|'goto'|'go'|'say'|'add'|'reset-added', index?, text?}`
+  (`say` = typed presenter line, `go` = guide runs the beat alone, `add` = live add `text` as a repository)

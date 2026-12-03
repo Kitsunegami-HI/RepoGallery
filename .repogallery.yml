@@ -1,0 +1,15 @@
+# このリポジトリが RepoGallery に展示されるときのメタデータ（作者が紹介の方向を決める）。
+# gallery.yaml の設定（オーナー側）がこちらより優先される。デモの command はここでは書けない。
+title: RepoGallery
+reading: レポギャラリー
+tagline: GitHub が美術館になるポートフォリオ
+guide:
+  emphasize:
+    - この美術館そのものが作品であること
+    - 声の返事の速さ（文ごとに音声合成して、最後まで待たずに話し始める）
+    - リポジトリを足すだけで、その場で展示が増えること
+    - 技術的な質問には、展示作品のソースコードを読んでから答えること
+  audience: エンジニアと採用担当
+  tone: ちょっと誇らしげに、でも眠そうに
+media:
+  cover: docs/screenshot.jpg

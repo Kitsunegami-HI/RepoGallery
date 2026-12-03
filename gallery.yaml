@@ -1,0 +1,130 @@
+# RepoGallery 配置。密钥只放 .env，这里只写环境变量的名字（*_env）。
+# 改完重启后端（或 POST /api/reload）生效。
+
+site:
+  title: Kitsunegami Gallery
+  subtitle: GitHub リポジトリの展覧会
+  owner: Kitsunegami
+  language: ja                     # 导览语言（提示词/字幕/展品卡生成都用它）
+
+server:
+  host: 127.0.0.1
+  port: 8770
+
+# ── 提供商：LLM / TTS / ASR 全部可替换 ─────────────────────────────
+providers:
+  llm:                             # 任何 OpenAI 兼容端点（DeepSeek / Gemini / OpenAI / 本地）
+    kind: openai
+    base_url: https://api.deepseek.com/
+    model: deepseek-flash
+    api_key_env: DEEPSEEK_API_KEY
+    temperature: 0.9
+    max_tokens: 500
+    timeout: 30
+    # 透传给 chat.completions.create 的额外参数。实测（2026-12-02）：
+    # deepseek-flash 关思考首 token ≈0.45s，开思考 ≈2.2s 且容易跑成中文。
+    extra:
+      extra_body: {thinking: {type: disabled}}
+  # Gemini 备选（预付额度充值后可切回）：
+  #   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  #   model: gemini-3.1-flash-lite
+  #   api_key_env: GEMINI_API_KEY
+  #   extra: {reasoning_effort: none}
+  ingest_llm:                      # 生成展品卡用的模型；不写的字段沿用 llm（离线跑，开思考求质量）
+    temperature: 0.4
+    max_tokens: 8000
+    timeout: 180
+    extra:
+      extra_body: {thinking: {type: enabled}}
+  live_llm:                        # 现场添加展品时写卡用（沿用 ingest_llm）：要快，关思考+流式，实测 ≈5s 写完一张
+    max_tokens: 3000
+    timeout: 60
+    extra:
+      extra_body: {thinking: {type: disabled}}
+  tts:
+    kind: fishaudio
+    api_key_env: FISH_AUDIO_API_KEY
+    reference_id: 858ae84db722442a88cba7888f360fc9   # 琴葉 jp 脱力系
+    model: s2-pro                  # 支持 [自由描述] 情感标记；实测热连接首包 ≈0.3s（latency 必须 balanced，normal 要 2.3s）
+    latency: balanced              # normal | balanced
+    format: mp3
+    tag_style: bracket             # bracket=[情绪标记]送进TTS | paren=(标记) | none=全剔除
+  asr:
+    kind: fishaudio
+    api_key_env: FISH_AUDIO_API_KEY
+    language: ja                   # 留空 = 自动检测
+
+github:
+  token_env: GITHUB_TOKEN          # 公开仓库可不填；填了限额从 60/h 升到 5000/h
+
+# ── 实时性 ───────────────────────────────────────────────────────
+speech:
+  first_chunk_min_chars: 10        # 第一句太长时，在第一个「、」处先切出来送 TTS（降首音延迟）；0=关闭
+  tts_lookahead: 2                 # 同时合成的句数（下一句提前合成，句间不留空）
+  history_turns: 8                 # 带进上下文的最近往返数
+
+# ── 导览员 ───────────────────────────────────────────────────────
+guide:
+  name: 琴葉
+  persona_file: personas/kotoba.ja.md
+  voice_rules_file: prompts/voice-rules.ja.md
+  vrm: /assets/private/Kotoba.vrm           # 后端把仓库 assets/ 挂在 /assets
+  idle_animation: /assets/animations/idle_loop.vrma
+  # 只允许驱动这些 VRM 预设表情（模型里的其它自定义表情永远不会被碰）
+  expressions: [happy, angry, sad, relaxed, surprised, neutral]
+  # 被问到技术细节时，导览员可以搜索/阅读展品源码再回答（源码在 ingest 时缓存到 data/code/）。
+  # 默认只读公开仓库；单个展品写 code: false 可关掉，私有仓库要写 code: true 才会读。
+  code_reading: true
+
+# ── 现场添加展品（发表时「当场把仓库变成展品」）──────────────────
+# 只接受本机浏览器发来的请求；部署到公网时请关掉。加进来的仓库记在 data/added.json，
+# 永远不能运行 command 型 demo。排练后用控制台的「追加をリセット」或 `uv run python -m repogallery remove` 清掉。
+live_add:
+  enabled: true
+  reserve_slots: 1                 # 展厅里预留的空画框（新展品在这里出现）
+  timeout: 90                      # 秒
+  # 现场添加时套用的设置（和 exhibits 条目同样的字段，demo 除外）。写在这里才算你本人的授权：
+  # 私有仓库要让琴葉读源码，就写 code: true。
+  presets:
+    Kitsunegami-HI/RepoGallery:    # 发表时当场把这个作品集自己加进来
+      code: true                   # 私有仓库，也允许读源码（提问环节读她自己的代码）
+      aliases: [RepoGallery, レポギャラリー, この美術館]
+      guide:
+        emphasize: [この美術館そのものが作品であること, 返事の速さ（文ごとに音声合成して先に話し始める）, 技術的な質問には自分のソースコードを読んで答えられること]
+        audience: エンジニアと採用担当
+
+modes:
+  exhibition:                      # 展示模式：观众自由逛
+    prompt_file: prompts/exhibition.ja.md
+    mic: ptt                       # ptt=按住/切换说话 | off
+    greet_on_enter: true
+  presentation:                    # 发表模式：按剧本走，台词当场由 AI 生成
+    prompt_file: prompts/presentation.ja.md
+    show_file: shows/sapporo-it-camp.yaml
+    mic: ptt
+
+# ── 展品 ─────────────────────────────────────────────────────────
+# 作者也可以在作品仓库根目录放 .repogallery.yml（同样的字段），这里的设置优先。
+# demo.kind: url（iframe）| video（本地/远程视频）| command（只认这里写的命令，不执行仓库里的）
+exhibits:
+  - repo: Kitsunegami-HI/StarbloomOrchestra
+    id: starbloom
+    aliases: [Starbloom, スターブルーム, オーケストラ, 楽団, 乐团]
+    # guide:
+    #   emphasize: []              # 希望重点讲的
+    #   avoid: []                  # 不要提的
+    #   audience: ""               # 面向谁讲（例：非エンジニア / 採用担当 / エンジニア）
+    #   tone: ""
+    #   facts: []                  # 钉住的事实，AI 只用这些+README，不许编
+    # media:
+    #   video: /assets/media/starbloom.mp4
+    # demo:
+    #   kind: video
+    #   src: /assets/media/starbloom.mp4
+    # code: false                  # 不让导览员读这个仓库的源码
+  - repo: Kitsunegami-HI/Cogito
+    id: cogito
+    aliases: [Cogito, コギト, 具身]
+  - repo: Kitsunegami-HI/MinecraftLogosMod
+    id: logos
+    aliases: [Logos, ロゴス, 呪文, スペル, 魔法]

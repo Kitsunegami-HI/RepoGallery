@@ -1,0 +1,57 @@
+# secrets
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.p12
+credentials*.json
+
+# private assets (e.g. your own VRM that must not be redistributed) — VRM models anywhere
+assets/private/
+*.vrm
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# node / build
+web/node_modules/
+web/dist/
+web/vite.config.ts.timestamp-*
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# runtime caches (data/code = source cached for the guide's code reading; regenerate with ingest)
+data/tts-cache/
+data/code/
+*.log
+
+# generated exhibit cards and covers: only the exhibits listed in gallery.yaml are kept in git,
+# so a repository added live during a rehearsal is never committed by accident
+data/exhibits/*
+!data/exhibits/starbloom.json
+!data/exhibits/cogito.json
+!data/exhibits/logos.json
+data/media/*
+!data/media/starbloom/
+!data/media/cogito/
+!data/media/logos/
+
+# live add state (repos added on stage; reset with `repogallery remove`)
+data/added.json
+
+# local Claude Code settings (machine-specific paths)
+.claude/settings.local.json
+.claude/launch.json
