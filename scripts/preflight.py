@@ -83,7 +83,13 @@ def check_live_add(gallery: dict, show: dict | None) -> bool:
         if not repo:
             continue
         r = httpx.get(f"https://api.github.com/repos/{repo}", headers=headers, timeout=10)
-        good &= ok(f"run sheet add_repo {repo}", r.status_code == 200, "" if r.status_code == 200 else f"HTTP {r.status_code}")
+        if r.status_code != 200:
+            good &= ok(f"run sheet add_repo {repo}", False, f"HTTP {r.status_code}")
+            continue
+        readme = httpx.get(f"https://api.github.com/repos/{repo}/readme", headers=headers, timeout=10)
+        good &= ok(f"run sheet add_repo {repo}", readme.status_code == 200,
+                   ("private, " if r.json().get("private") else "") + ("README found" if readme.status_code == 200
+                                                                        else "no README yet — is the repository pushed?"))
     ok("empty frames for live add", live.get("reserve", 0) > 0, str(live.get("reserve", 0)))
     return good
 
