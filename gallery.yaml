@@ -81,14 +81,16 @@ guide:
 # 账号只保存密码哈希（data/users.json，不进 git）。常用命令：
 #   uv run python -m repogallery user add <名字>                       会让你输入密码（不显示）
 #   uv run python -m repogallery user passwd <名字>                    改密码（旧的登录会失效）
-#   uv run python -m repogallery user add <名字> --guest --display 審査員   只能参观的账号
-#   uv run python -m repogallery user list
+#   uv run python -m repogallery user add <名字> --display 審査員          参观者账号（不在 admins 里的都是参观者）
+#   uv run python -m repogallery user list                             看谁是 admin、谁是参观者
 # 还没有账号时：start.cmd 会先让你创建；直接起服务器则像 ハンズオン 一样用 secrets.token_urlsafe(24)
 # 生成一个强密码，只在服务器窗口里显示一次。
+# 登录后去哪里：admin（发表者）直接进入发表模式，可用控制台和现场添加；其他账号进入展示（参观）模式。
 auth:
   enabled: true
   protect: site                    # site = 整个网站都要先登录（同 ハンズオン）| owner = 访客自由参观，只有发表模式/控制台/现场添加要登录
-  username: kitsunegami            # 自动创建第一个账号时用的名字
+  admins: []                       # 发表者（admin）的账号名，例如 [kitsunegami]；空 = 第一个账号就是 admin
+  username: kitsunegami            # 还没有账号时自动创建的第一个账号名（admins 不空时用 admins 的第一个）
   session_hours: 12                # 登录保持多久（小时）
 
 # ── 现场添加展品（发表时「当场把仓库变成展品」）──────────────────

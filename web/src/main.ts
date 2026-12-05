@@ -17,21 +17,36 @@ import { Overlay, type StatusView } from './ui/overlay'
 const EMOTIONS: EmotionName[] = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'neutral']
 
 const params = new URLSearchParams(location.search)
-const mode: Mode = params.get('mode') === 'presentation' ? 'presentation' : 'exhibition'
+const requested = params.get('mode')
+// ?mode= decides; without it the account does (boot): the admin presents, everyone else visits
+let mode: Mode = requested === 'presentation' ? 'presentation' : 'exhibition'
 const mock = params.has('mock') && params.get('mock') !== '0'
 
 void boot()
 
 async function boot(): Promise<void> {
   const app = document.getElementById('app')!
-  // login (gallery.yaml auth): the stage needs an owner account; with protect: site, so does the gallery
+  // login (gallery.yaml auth): with protect: site the gallery needs an account; the stage needs the admin
   let me: Me | null = null
+  let notice: string | null = null
   if (!mock) {
-    const gate = await requireLogin(m => mode === 'presentation'
-      ? m.user?.role !== 'owner'
-      : m.auth.protect === 'site' && !m.user)
+    const gate = await requireLogin(m => !m.user && (m.auth.protect === 'site' || requested === 'presentation'))
     if (gate.leaving) return
     me = gate.me
+    if (me?.auth.enabled) {
+      const admin = me.user?.role === 'owner'
+      if (requested === null && admin) mode = 'presentation' // the presenter lands on the stage
+      if (mode === 'presentation' && !admin) { // a visitor's account: the exhibition instead
+        mode = 'exhibition'
+        notice = '発表モードは発表者（admin）のアカウント専用です。展示モードで開きました。'
+      }
+      if (mode !== (requested === 'presentation' ? 'presentation' : 'exhibition')) {
+        const url = new URL(location.href) // the address says what is shown (a reload stays here)
+        if (mode === 'presentation') url.searchParams.set('mode', 'presentation')
+        else url.searchParams.delete('mode')
+        history.replaceState(null, '', url)
+      }
+    }
   }
   let gallery: GalleryPayload
   try {
@@ -43,10 +58,10 @@ async function boot(): Promise<void> {
     return
   }
   document.title = mode === 'presentation' ? `${gallery.site.title} — 発表` : gallery.site.title
-  run(app, gallery, me)
+  run(app, gallery, me, notice)
 }
 
-function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null): void {
+function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: string | null = null): void {
   const allowed = gallery.guide.expressions.filter((x): x is EmotionName => (EMOTIONS as string[]).includes(x))
   const asEmotion = (name: string | null): EmotionName | null =>
     name && (allowed as string[]).includes(name) ? name as EmotionName : null
@@ -108,6 +123,7 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null): void {
   })
   // who is signed in (exhibition topbar; the projected stage stays clean)
   if (mode === 'exhibition' && me?.auth.enabled) overlay.setUser(me.user, me.auth.protect)
+  if (notice) overlay.toast(notice)
 
   // ── session ──
   const session = new Session({

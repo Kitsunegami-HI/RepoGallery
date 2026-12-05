@@ -93,6 +93,14 @@ which the same-site check compares with the page's `Origin` (Cloudflare tunnels 
 Owner actions (presentation mode, `exhibit.add` / `exhibit.reset`, `/api/reload`) need an account with
 role `owner`; with login disabled they fall back to "this machine only" (loopback + local Origin).
 
+Roles come from `gallery.yaml`, not from `users.json`: `owner` (the admin, who presents) = the names in
+`auth.admins`, or the first account in `users.json` while that list is empty; every other account is a
+`guest` (visitor). `/api/me`, the login answer and the WebSocket all use this role.
+
+Which mode `/` opens: `?mode=` decides when given. Without it the stage page asks `/api/me`: the admin gets
+presentation mode (the address becomes `/?mode=presentation`), everyone else the exhibition. A visitor
+opening `/?mode=presentation` gets the exhibition with a notice instead of a login loop.
+
 ## WebSocket `/ws`
 
 Text frames are JSON objects with a `type`. Binary frames are audio.

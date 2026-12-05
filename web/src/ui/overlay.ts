@@ -171,8 +171,10 @@ export class Overlay {
   setUser(user: UserInfo | null, protect: 'site' | 'owner'): void {
     const next = encodeURIComponent(location.pathname + location.search)
     this.userEl.replaceChildren(user
-      ? h('span', { class: 'user-name', text: `${user.display || user.name}${user.role === 'owner' ? '（作者）' : ''}` })
-      : h('a', { class: 'user-login', href: `/login.html?next=${next}` }, protect === 'owner' ? '作者ログイン' : 'ログイン'))
+      ? h('span', { class: 'user-name', text: `${user.display || user.name}${user.role === 'owner' ? '（発表者）' : ''}` })
+      : h('a', { class: 'user-login', href: `/login.html?next=${next}` }, protect === 'owner' ? '発表者ログイン' : 'ログイン'))
+    // the admin looking around the exhibition: one click back to the stage
+    if (user?.role === 'owner') this.userEl.appendChild(h('a', { class: 'user-login', href: '/?mode=presentation' }, '発表モードへ'))
     if (user) this.userEl.appendChild(h('button', { class: 'user-logout', onclick: () => this.cb.onLogout() }, 'ログアウト'))
     this.userEl.classList.add('visible')
   }

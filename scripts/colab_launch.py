@@ -100,8 +100,8 @@ a = AuthManager(s)
 users = a.store.load()
 keys = sorted({p.get("api_key_env") for p in s.section("providers").values() if isinstance(p, dict) and p.get("api_key_env")})
 print(json.dumps({
-    "auth": {"enabled": a.enabled, "protect": a.protect, "username": a.default_name,
-             "owners": sorted(n for n, u in users.items() if u.get("role") != "guest"), "unreadable": bool(a.store.error)},
+    "auth": {"enabled": a.enabled, "protect": a.protect, "username": a.default_name, "users": list(users),
+             "owners": [n for n in users if a.role_of(n) == "owner"], "unreadable": bool(a.store.error)},
     "port": int(s.server.get("port", 8770)),
     "keys": {k: bool(s.secret(k)) for k in keys},
     "vrm": str(s.guide.get("vrm") or ""),
@@ -228,28 +228,32 @@ def ensure_owner(info: dict) -> None:
         raise RuntimeError(f"{PASSWORD_SECRET} は {MIN_PUBLIC_PASSWORD} 文字以上にしてください"
                            "（公開するので。スマホで打ちやすい長めのフレーズがおすすめ）")
     if password:
-        if name in auth["owners"]:
+        if name in auth["users"]:
             same = _run([str(VENV_PY), "-c", "import sys; from repogallery.auth import AuthManager; "
                          "from repogallery.config import Settings; a = AuthManager(Settings()); "
                          f"sys.exit(0 if a.check_password({name!r}, sys.stdin.read()) else 1)"],
                         stdin=password, check=False).returncode == 0
             if same:
-                _say(f"  ✓ 作者アカウント {name}（{PASSWORD_SECRET} と一致）")
-                return
-            _run([str(VENV_PY), "-m", "repogallery", "user", "passwd", name, "--password-stdin"], stdin=password)
-            _say(f"  ✓ 作者アカウント {name} のパスワードを {PASSWORD_SECRET} に合わせました")
+                _say(f"  ✓ 発表者アカウント {name}（{PASSWORD_SECRET} と一致）")
+            else:
+                _run([str(VENV_PY), "-m", "repogallery", "user", "passwd", name, "--password-stdin"], stdin=password)
+                _say(f"  ✓ 発表者アカウント {name} のパスワードを {PASSWORD_SECRET} に合わせました")
         else:
             _run([str(VENV_PY), "-m", "repogallery", "user", "add", name, "--password-stdin"], stdin=password)
-            _say(f"  ✓ 作者アカウント {name} を作成（パスワード = {PASSWORD_SECRET}）")
+            _say(f"  ✓ 発表者アカウント {name} を作成（パスワード = {PASSWORD_SECRET}）")
+    elif auth["owners"]:
+        _say(f"  ✓ 発表者アカウント {', '.join(auth['owners'])}（パスワードは前回のまま）")
         return
-    if auth["owners"]:
-        _say(f"  ✓ 作者アカウント {', '.join(auth['owners'])}（パスワードは前回のまま）")
-        return
-    generated = secrets.token_urlsafe(24)
-    _run([str(VENV_PY), "-m", "repogallery", "user", "add", name, "--password-stdin"], stdin=generated)
-    _say(f"  ✓ 作者アカウントを作成しました（{PASSWORD_SECRET} が無いので自動生成。ここにだけ表示）\n"
-         f"      ユーザー名: {name}\n      パスワード: {generated}\n"
-         f"    → 次回からは Colab のシークレットに {PASSWORD_SECRET} を登録しておくと同じパスワードになります")
+    elif name in auth["users"]:
+        raise RuntimeError(f"{name} は参観者です。gallery.yaml の auth.admins に入れるか、{PASSWORD_SECRET} を設定してください")
+    else:
+        generated = secrets.token_urlsafe(24)
+        _run([str(VENV_PY), "-m", "repogallery", "user", "add", name, "--password-stdin"], stdin=generated)
+        _say(f"  ✓ 発表者アカウントを作成しました（{PASSWORD_SECRET} が無いので自動生成。ここにだけ表示）\n"
+             f"      ユーザー名: {name}\n      パスワード: {generated}\n"
+             f"    → 次回からは Colab のシークレットに {PASSWORD_SECRET} を登録しておくと同じパスワードになります")
+    if name not in _inspect()["auth"]["owners"]:  # e.g. another account came first while auth.admins is empty
+        _say(f"  ! {name} は admin ではありません（admin は gallery.yaml の auth.admins、空なら最初のアカウント）")
 
 
 def ensure_vrm(info: dict, vrm: str | None, upload: bool) -> None:
@@ -381,7 +385,7 @@ def start(port: int | None = None, public: bool = True) -> str | None:
     if public:
         auth = info["auth"]
         if not auth["enabled"] or auth["unreadable"] or not auth["owners"]:
-            raise RuntimeError("ログインが有効で作者アカウントがある状態でないと公開しません（setup() を確認）")
+            raise RuntimeError("ログインが有効で発表者（admin）のアカウントがある状態でないと公開しません（setup() を確認）")
         if auth["protect"] == "owner":
             _say("  ! auth.protect が owner: 展示モードはログインなしで誰でも使えます（LLM / TTS の利用料に注意）")
     STATE.mkdir(parents=True, exist_ok=True)
@@ -442,7 +446,7 @@ def _show(url: str, reachable: bool) -> None:
                         f'<td><a href="{href}" target="_blank" style="font-family:monospace">{href}</a></td></tr>'
                         for label, href in rows)
         display(HTML(f'<div style="font-size:15px"><table>{links}</table>'
-                     f'<p>どちらも作者アカウントでログインします。スマホはこの QR から:</p>{qr}'
+                     f'<p>どちらも発表者（admin）アカウントでログインします（トップページを開いても発表モードになります）。スマホはこの QR から:</p>{qr}'
                      f'<p style="color:#b45309">{note}</p></div>'))
         return
     except ImportError:

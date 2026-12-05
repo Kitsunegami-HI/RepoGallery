@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> None:
     usr.add_argument("action", choices=["add", "passwd", "remove", "list", "ensure"])
     usr.add_argument("name", nargs="?", help="username (add / passwd / remove)")
     usr.add_argument("--display", help="name the guide calls this person (add)")
-    usr.add_argument("--guest", action="store_true", help="may only look around: no presentation, no live add (add)")
+    usr.add_argument("--guest", action="store_true",
+                     help="(kept for old scripts) roles come from gallery.yaml: auth.admins, or the first account")
     usr.add_argument("--generate", action="store_true", help="random password (secrets.token_urlsafe(24)), shown once")
     usr.add_argument("--password-stdin", action="store_true", help="read the password from stdin (scripts)")
     args = parser.parse_args(argv)

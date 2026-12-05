@@ -168,6 +168,9 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
             first = None
         if state.auth.enabled and state.auth.store.error:
             log.error("login is on but %s is unreadable — fix it, nobody can log in", state.auth.store.path)
+        elif state.auth.enabled and state.auth.admins and not any(a in state.auth.store.load() for a in state.auth.admins):
+            log.warning("auth.admins %s: none of them has an account yet, so nobody can present "
+                        "(uv run python -m repogallery user add %s)", state.auth.admins, state.auth.admins[0])
         if first:  # like the hands-on: a strong random password, shown once on this console only
             print("\n" + "=" * 60 + "\n  ログイン用のアカウントを作成しました（この画面にだけ表示されます）\n"
                   f"    ユーザー名: {first[0]}\n    パスワード: {first[1]}\n"

@@ -199,8 +199,8 @@ def login_problem(settings) -> str | None:
     users = auth.store.load()
     if auth.store.error:
         return f"{auth.store.path} が読めません（壊れていませんか）。"
-    if not any(u.get("role") != "guest" for u in users.values()):
-        return "作者アカウントがありません: uv run python -m repogallery user add <名前>"
+    if not any(auth.role_of(name) == "owner" for name in users):
+        return f"発表者（admin）のアカウントがありません: uv run python -m repogallery user add {auth.default_name}"
     return None
 
 
@@ -239,7 +239,7 @@ def main() -> None:
     ok = wait_public(url)
     p = pages(url)
     print("\n" + "=" * 64)
-    print("  スマホ用の発表者コンソール（作者アカウントでログイン）:")
+    print("  スマホ用の発表者コンソール（発表者 = admin のアカウントでログイン）:")
     print(f"    {p['console']}")
     qr = qr_text(p["console"])
     if qr:

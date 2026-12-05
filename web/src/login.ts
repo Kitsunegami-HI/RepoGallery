@@ -63,10 +63,10 @@ async function main(): Promise<void> {
       h('div', { class: 'splash-eyebrow', text: 'LOGIN' }),
       h('h1', { class: 'splash-title', text: site.title }),
       site.subtitle ? h('p', { class: 'splash-sub', text: site.subtitle }) : null,
-      h('p', { class: 'login-message', text: ownerOnly ? '作者用のページです。認証情報を入力してください。' : '認証情報を入力してください。' }),
-      // signed in already, but this page needs another account (e.g. a guest opening the stage)
-      me?.user ? h('p', { class: 'login-current' }, `ログイン中：${me.user.display || me.user.name}（${me.user.role === 'owner' ? '作者' : 'ゲスト'}）　`,
-        h('a', { href: next }, 'このまま続ける')) : null,
+      h('p', { class: 'login-message', text: ownerOnly ? '発表者用のページです。認証情報を入力してください。' : '認証情報を入力してください。' }),
+      // signed in already, but this page needs another account (e.g. a visitor opening the console)
+      me?.user ? h('p', { class: 'login-current' }, `ログイン中：${me.user.display || me.user.name}（${me.user.role === 'owner' ? '発表者' : '参観者'}）　`,
+        me.user.role === 'owner' ? h('a', { href: next }, 'このまま続ける') : h('a', { href: '/' }, '展示を見る')) : null,
       form,
       ownerOnly ? h('a', { class: 'login-visitor', href: '/' }, '訪問者として展示を見る →') : null,
     ),

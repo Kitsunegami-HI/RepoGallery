@@ -40,7 +40,7 @@ scripts\start.cmd
 | 画面 | 聊天栏、导航条、信息卡 | 干净舞台、大字幕、信息卡 |
 
 发表者控制台：`/presenter.html`（同一个浏览器的另一个窗口，放笔记本屏幕；投影放主画面）。
-也可以放在手机上：不在同一个浏览器时，控制台和舞台经服务器中继连接（作者账号登录），见[在 Colab 上运行](#在-colab-上运行公网地址--手机当控制台)。
+也可以放在手机上：不在同一个浏览器时，控制台和舞台经服务器中继连接（发表者账号登录），见[在 Colab 上运行](#在-colab-上运行公网地址--手机当控制台)。
 
 | 键 | 作用 |
 |---|---|
@@ -60,15 +60,18 @@ scripts\start.cmd
 - 输错次数在算哈希前就计入，并发猜密码也绕不过；用别的账号登录成功不会清零。其他机器 5 分钟内错 5 次锁 5 分钟（IPv6 按 /64 计）；本机（舞台笔记本）放宽为 10 次、锁 1 分钟，免得现场手滑锁死。用户名不存在和密码错误的回应完全一样。两个密码校验都在进行时，新的登录请求直接被请稍后再试，不排队。
 - 改密码（`user passwd`）、删号后同名重建，都会让这个账号之前的登录全部失效；舞台页如果因此掉线，会自动回到登录页。
 - `data/users.json` 读不了（比如被手改坏了）时，程序绝不会覆盖它，只会拒绝登录并提示你去修。
-- 账号分「作者」和「ゲスト」：只有作者能进发表模式、控制台、现场添加/重置。
-- 想让访客自由参观、只保护作者功能时，把 `auth.protect` 改成 `owner`（展示模式右上角会出现「作者ログイン」）。
-- 登录后琴葉会认出你：作者进来时她说「おかえり」，ゲスト则会被叫名字。
+- **登录决定进入哪个模式**：发表者（admin）登录后直接进入发表模式，其他账号登录后进入展示（参观）模式。谁是 admin 写在 `gallery.yaml` 的 `auth.admins`（例如 `[kitsunegami]`）；不写的话，**第一个账号**就是 admin。
+  - 只有 admin 能用发表模式、控制台、现场添加/重置。参观者打开发表模式的网址会回到展示模式，并收到提示。
+  - admin 想逛展示模式时打开 `/?mode=exhibition`，右上角有「発表モードへ」可以回去。
+  - `users.json` 里各账号原来存的 role 不再使用，`--guest` 也只为兼容旧脚本保留。
+- 想让访客不登录就能参观、只保护发表者功能时，把 `auth.protect` 改成 `owner`（展示模式右上角会出现「発表者ログイン」）。
+- 登录后琴葉会认出你：发表者进来时她说「おかえり」，参观者则会被叫名字。
 
 ```powershell
-uv run python -m repogallery user add <名字>                          # 作者账号（输入密码，不显示）
-uv run python -m repogallery user add judge --guest --display 審査員   # 只能参观的账号
+uv run python -m repogallery user add <名字>                          # 第一个账号 = admin（输入密码，不显示）
+uv run python -m repogallery user add judge --display 審査員           # 之后的账号是参观者（不在 admins 里）
 uv run python -m repogallery user passwd <名字>                       # 改密码
-uv run python -m repogallery user list
+uv run python -m repogallery user list                                # 谁是 admin、谁是参观者
 ```
 
 还没有账号时：`start.cmd` 会先让你创建；直接起服务器则像 ハンズオン 一样用 `secrets.token_urlsafe(24)` 生成密码，只在服务器窗口显示一次。

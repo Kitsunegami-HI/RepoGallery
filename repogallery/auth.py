@@ -77,7 +77,8 @@ def verify_password(password: str, encoded: str) -> bool:
 
 class UserStore:
     """data/users.json: [{name, display, role, hash, sv}] — `sv` (session version) is a fresh random
-    value on every password change, so older sessions of that name never come back.
+    value on every password change, so older sessions of that name never come back. The order matters
+    (the first account is the admin while auth.admins is empty); the stored `role` is no longer used.
 
     A file that exists but cannot be read is never overwritten (and nobody can log in until it is
     fixed): losing every account to a stray BOM or typo would be worse than a locked door."""
@@ -174,7 +175,13 @@ class AuthManager:
         self.enabled = bool(cfg.get("enabled", False))
         self.protect = "owner" if cfg.get("protect") == "owner" else "site"
         self.ttl = max(0.1, float(cfg.get("session_hours", 12))) * 3600
-        self.default_name = str(cfg.get("username") or "owner")
+        # who presents (role "owner" = admin): the names in auth.admins, or — when that is empty — the first
+        # account in users.json. Everyone else is a visitor ("guest"). The role stored per account is ignored.
+        raw = cfg.get("admins")
+        raw = raw if isinstance(raw, list) else [raw] if raw else []
+        self.admins = [str(a).strip() for a in raw if str(a).strip()]
+        # the account created when there is none yet (an admin, so the first login can present)
+        self.default_name = self.admins[0] if self.admins else str(cfg.get("username") or "owner")
         self.store = UserStore(settings.path_of(cfg.get("users_file") or "data/users.json"))
         self.secret = self._secret(settings, cfg)
         self._failures: dict[str, deque] = {}
@@ -220,10 +227,19 @@ class AuthManager:
         user = self.store.get(str(data.get("u")))
         if user is None or user.get("sv", 0) != data.get("sv"):
             return None
-        return public_user(user)
+        return public_user(self._with_role(user))
 
     def user_from(self, cookies: Mapping[str, str]) -> dict | None:
         return self.user_from_token(cookies.get(COOKIE)) if self.enabled else None
+
+    def role_of(self, name: str) -> str:
+        """'owner' (admin: presents, console, live add) or 'guest' (visitor), from gallery.yaml."""
+        if self.admins:
+            return "owner" if name in self.admins else "guest"
+        return "owner" if name == next(iter(self.store.load()), None) else "guest"
+
+    def _with_role(self, user: dict) -> dict:
+        return {**user, "role": self.role_of(user["name"])}
 
     # ── what needs a login? ────────────────────────────────────
     def requirement(self, path: str, modes: list[str]) -> str | None:
@@ -291,7 +307,7 @@ class AuthManager:
             self._dummy = self._dummy or hash_password(secrets.token_urlsafe(16))
             verify_password(password, self._dummy)
             return None
-        return user if verify_password(password, user["hash"]) else None
+        return self._with_role(user) if verify_password(password, user["hash"]) else None
 
     def ensure_first_user(self) -> tuple[str, str] | None:
         """No account yet: create the owner like the hands-on does (password = token_urlsafe(24)).
@@ -322,8 +338,12 @@ def cli(settings: "Settings", args) -> None:
     if args.action == "list":
         users = store.load()
         for u in users.values():
-            print(f"{u['name']:20} {u.get('role', 'owner'):6} {u.get('display') or ''}")
-        print(f"({len(users)} accounts in {store.path}; login {'on, protect=' + auth.protect if auth.enabled else 'off'})")
+            print(f"{u['name']:20} {'admin' if auth.role_of(u['name']) == 'owner' else 'visitor':8} {u.get('display') or ''}")
+        print(f"({len(users)} accounts in {store.path}; login {'on, protect=' + auth.protect if auth.enabled else 'off'};"
+              f" admin = {'auth.admins ' + str(auth.admins) if auth.admins else 'the first account (auth.admins is empty)'})")
+        missing = [a for a in auth.admins if a not in users]
+        if missing:
+            print(f"  note: no account yet for admin {', '.join(missing)} (user add {missing[0]})")
         return
     if args.action == "ensure":  # start.cmd: make sure the owner can log in before the show
         if not auth.enabled or store.load():
@@ -336,7 +356,7 @@ def cli(settings: "Settings", args) -> None:
 
         if not sys.stdin.isatty():
             return  # the server creates one and prints it once
-        print("ログインが有効ですが、アカウントがまだありません。作者アカウントを作ります。")
+        print("ログインが有効ですが、アカウントがまだありません。発表者（admin）のアカウントを作ります。")
         print("（パスワードを空のまま Enter すると、ハンズオンと同じ方法で安全なパスワードを生成します）")
         for _ in range(3):
             name = input(f"ユーザー名 [{auth.default_name}]: ").strip() or auth.default_name
@@ -352,6 +372,8 @@ def cli(settings: "Settings", args) -> None:
                 print(f"{exc}。もう一度どうぞ。")
                 continue
             print(f"作成しました: {name}" + (f"\n  パスワード: {password}\n  （この画面にだけ表示されます。控えてください）" if generated else ""))
+            if auth.role_of(name) != "owner":
+                print(f"  注意: {name} は gallery.yaml の auth.admins にないので参観者です（発表するには admins に追加）")
             return
         print("アカウントを作れませんでした。あとで: uv run python -m repogallery user add <名前>")
         return
@@ -369,11 +391,17 @@ def cli(settings: "Settings", args) -> None:
     generated = bool(args.generate)
     password = secrets.token_urlsafe(24) if generated else _ask_password(args.password_stdin)
     try:
-        user = store.set_password(name, password, display=args.display,
-                                  role=("guest" if args.guest else "owner") if args.action == "add" else None)
+        user = store.set_password(name, password, display=args.display)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    print(f"{args.action}: {user['name']} ({user['role']})")
+    admin = auth.role_of(user["name"]) == "owner"
+    print(f"{args.action}: {user['name']} ({'admin' if admin else 'visitor'})")
+    if args.action == "add":
+        if args.guest and admin:
+            print("  note: --guest is ignored — " + ("it is listed in auth.admins" if auth.admins else
+                                                     "the first account is the admin while auth.admins is empty"))
+        elif not admin and not args.guest:
+            print("  (visitor: logs in to the exhibition. To let it present, add it to auth.admins in gallery.yaml)")
     if generated:
         print(f"  パスワード: {password}\n  （この画面にだけ表示されます。控えてください）")
     if not auth.enabled:
