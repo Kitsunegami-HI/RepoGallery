@@ -333,3 +333,160 @@ export class LivePoster {
     this.texture.needsUpdate = true
   }
 }
+
+/** Wrap text into lines that fit maxW (CJK-friendly: breaks between any characters). */
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  const out: string[] = []
+  for (const para of text.split('\n')) {
+    let line = ''
+    for (const ch of para) {
+      if (ctx.measureText(line + ch).width > maxW && line) {
+        out.push(line)
+        line = ch.trimStart()
+      }
+      else {
+        line += ch
+      }
+    }
+    out.push(line)
+  }
+  if (out.length > maxLines) {
+    const kept = out.slice(0, maxLines)
+    kept[maxLines - 1] = ellipsize(ctx, `${kept[maxLines - 1]}…`, maxW)
+    return kept
+  }
+  return out
+}
+
+export interface PanelProfile {
+  name: string
+  reading: string
+  role: string
+  tagline: string
+  emblem: string
+  greeting: string
+  staff: { name: string, role: string, note: string }[]
+}
+
+/** The entrance "staff" panel: director (the author) on top, the guide below. Portrait 2:3. */
+export function profileTexture(p: PanelProfile, photo?: CanvasImageSource): THREE.CanvasTexture {
+  const W = 1024
+  const H = 1536
+  const [c, ctx] = canvas(W, H)
+  const g = ctx.createLinearGradient(0, 0, 0, H)
+  g.addColorStop(0, '#fffaf2')
+  g.addColorStop(1, '#f6ebde')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  ctx.strokeStyle = '#c9a24f'
+  ctx.lineWidth = 6
+  roundRect(ctx, 26, 26, W - 52, H - 52, 22)
+  ctx.stroke()
+
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = '#b8892c'
+  ctx.font = `700 34px ${FONT}`
+  ctx.fillText('S T A F F', W / 2, 108)
+  ctx.fillStyle = '#6d5a6e'
+  ctx.font = `600 40px ${SERIF}`
+  ctx.fillText('スタッフ紹介', W / 2, 166)
+
+  // emblem / portrait
+  const cx = W / 2
+  const cy = 390
+  const r = 170
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(cx, cy, r, 0, Math.PI * 2)
+  ctx.clip()
+  if (photo) {
+    ctx.drawImage(photo, cx - r, cy - r, r * 2, r * 2)
+  }
+  else {
+    // warm amber, like the hall's gold (and a fox): the same for every name
+    const eg = ctx.createRadialGradient(cx - 50, cy - 60, 20, cx, cy, r)
+    eg.addColorStop(0, 'hsl(36 90% 84%)')
+    eg.addColorStop(1, 'hsl(20 72% 64%)')
+    ctx.fillStyle = eg
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2)
+    ctx.fillStyle = 'rgba(255,255,255,0.95)'
+    ctx.font = `700 ${p.emblem.length > 1 ? 150 : 200}px ${SERIF}`
+    ctx.textBaseline = 'middle'
+    ctx.fillText(p.emblem, cx, cy + 12)
+    ctx.textBaseline = 'alphabetic'
+  }
+  ctx.restore()
+  ctx.strokeStyle = '#d6aa4f'
+  ctx.lineWidth = 10
+  ctx.beginPath()
+  ctx.arc(cx, cy, r + 4, 0, Math.PI * 2)
+  ctx.stroke()
+
+  // role pill + name + reading + tagline
+  ctx.font = `700 34px ${FONT}`
+  const pw = ctx.measureText(p.role).width + 64
+  ctx.fillStyle = '#d6aa4f'
+  roundRect(ctx, (W - pw) / 2, 600, pw, 58, 29)
+  ctx.fill()
+  ctx.fillStyle = '#fff'
+  ctx.fillText(p.role, W / 2, 641)
+  ctx.fillStyle = '#3d2c3e'
+  const s = fitText(ctx, p.name, W - 160, 96, 48, '700', SERIF)
+  ctx.fillText(p.name, W / 2, 760)
+  let y = 760
+  if (p.reading) {
+    ctx.fillStyle = '#8a768c'
+    ctx.font = `500 34px ${FONT}`
+    ctx.fillText(p.reading, W / 2, y += Math.round(s * 0.62))
+  }
+  if (p.tagline) {
+    ctx.fillStyle = '#6d5a6e'
+    ctx.font = `500 34px ${FONT}`
+    ctx.fillText(ellipsize(ctx, p.tagline, W - 180), W / 2, y += 62)
+  }
+  ctx.fillStyle = '#c9a24f'
+  ctx.fillRect(W / 2 - 70, (y += 40), 140, 4)
+
+  // greeting
+  if (p.greeting) {
+    ctx.fillStyle = '#4a3a4c'
+    ctx.font = `500 31px ${FONT}`
+    ctx.textAlign = 'left'
+    y += 64
+    for (const line of wrapLines(ctx, p.greeting, W - 220, 7)) {
+      ctx.fillText(line, 110, y)
+      y += 46
+    }
+    ctx.textAlign = 'center'
+  }
+
+  // the guide (and other staff) along the bottom
+  let sy = H - 76 - 120 * p.staff.length
+  for (const st of p.staff) {
+    ctx.fillStyle = 'rgba(214,170,79,0.12)'
+    roundRect(ctx, 90, sy, W - 180, 104, 20)
+    ctx.fill()
+    const sh = hashHue(st.name)
+    ctx.fillStyle = `hsl(${sh} 55% 78%)`
+    ctx.beginPath()
+    ctx.arc(150, sy + 52, 36, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#fff'
+    ctx.font = `700 40px ${SERIF}`
+    ctx.textBaseline = 'middle'
+    ctx.fillText(st.name.slice(0, 1), 150, sy + 54)
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#3d2c3e'
+    ctx.font = `700 32px ${FONT}`
+    ctx.fillText(`${st.role}　${st.name}`, 206, sy + 44)
+    ctx.fillStyle = '#7a667c'
+    ctx.font = `500 24px ${FONT}`
+    ctx.fillText(ellipsize(ctx, st.note, W - 330), 206, sy + 84)
+    ctx.textAlign = 'center'
+    sy += 120
+  }
+  return tex(c)
+}

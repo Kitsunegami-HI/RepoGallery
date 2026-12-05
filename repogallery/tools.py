@@ -10,6 +10,8 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
+from .profile import PROFILE_ID
+
 if TYPE_CHECKING:
     from .session import GuideSession
 
@@ -32,9 +34,12 @@ def tool_specs(session: "GuideSession", kinds: set[str]) -> list[dict]:
     if "nav" in kinds:
         # never offer a move to where she already stands (the server pre-focuses named exhibits)
         targets = [i for i in gallery.ids() if i != session.current] + (["entrance"] if session.current else [])
+        if session.app.profile.available and session.current != PROFILE_ID:
+            targets.append(PROFILE_ID)
         if targets:
             specs.append(_fn("focus_exhibit",
-                             "来場者を別の展示の前へ案内する（カメラと琴葉が移動する）。いま案内中の展示とは別の作品を見たい・知りたいときだけ使う。入口に戻るときは entrance。",
+                             "来場者を別の展示の前へ案内する（カメラと琴葉が移動する）。いま案内中の展示とは別の作品を見たい・知りたいときだけ使う。"
+                             "入口に戻るときは entrance。館長（作者さん）の紹介パネルへは profile。",
                              {"exhibit_id": {"type": "string", "enum": targets}}, ["exhibit_id"]))
         demo_ids = [e.id for e in gallery.items if e.demo]
         if demo_ids:
@@ -78,6 +83,11 @@ async def run_tool(session: "GuideSession", name: str, arguments: str) -> str:
         if target == "entrance":
             session.focus(None)
             return "入口のホールに戻った。"
+        if target == PROFILE_ID and session.app.profile.available:
+            if session.current == PROFILE_ID:
+                return "すでにスタッフ紹介パネルの前にいる。移動したとは言わずに続ける。"
+            session.focus(PROFILE_ID)
+            return "入口のスタッフ紹介パネルの前に移動した。館長のプロフィール:\n" + session.app.profile.detail_text()
         exhibit = gallery.get(target)
         if exhibit is None:
             return f"展示 {target} は存在しない。展示一覧から選ぶこと。"

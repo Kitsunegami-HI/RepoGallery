@@ -103,3 +103,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .p-live.failed { background: rgba(255, 90, 110, 0.15); border-color: rgba(255, 90, 110, 0.5); color: #ffc2cf; animation: none; }
 .p-liverow .p-btn { padding: 10px 18px; font-size: 16px; }
 .p-repo-input { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 15px; }
+.p-logout { margin-left: 12px; vertical-align: 1px; font-size: 12px; color: var(--muted); }

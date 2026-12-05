@@ -6,6 +6,8 @@ import type { ClientMessage, ExhibitCard, GuideStatus, LiveProgress, Mode, Serve
 
 export interface SessionHandlers {
   onConnection?: (connected: boolean) => void
+  /** A connection attempt was refused before it opened (server down, or no longer signed in). */
+  onConnectFailed?: () => void
   onReady?: (guideName: string) => void
   onStatus?: (state: GuideStatus) => void
   onTranscriptUser?: (text: string) => void
@@ -83,7 +85,9 @@ export class Session {
     }
     ws.binaryType = 'arraybuffer'
     this.ws = ws
+    let opened = false
     ws.onopen = () => {
+      opened = true
       this.retry = 0
       this.setConnected(true)
       this.sendHello()
@@ -110,6 +114,8 @@ export class Session {
       this.ws = null
       this.setConnected(false)
       this.opts.handlers.onStatus?.('idle')
+      // refused before it opened: the server may be down — or the login expired (protect: site)
+      if (!opened) this.opts.handlers.onConnectFailed?.()
       if (!this.closed) this.scheduleReconnect()
     }
     ws.onerror = () => { /* onclose follows */ }

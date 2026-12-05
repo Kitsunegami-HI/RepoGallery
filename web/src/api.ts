@@ -1,5 +1,43 @@
 // HTTP helpers for the backend (proxied by Vite in dev).
-import type { GalleryPayload } from './types'
+import type { GalleryPayload, Me } from './types'
+
+/** Who is signed in, and what needs a login (always reachable, also before logging in). */
+export async function fetchMe(): Promise<Me> {
+  const res = await fetch('/api/me', { cache: 'no-store' })
+  if (!res.ok) throw new Error(`/api/me ${res.status}`)
+  return await res.json() as Me
+}
+
+export async function logout(): Promise<void> {
+  await fetch('/api/logout', { method: 'POST' }).catch(() => undefined)
+  location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search)}`)
+}
+
+/** Send the browser to the login page when this page needs a (different) signed-in user.
+ *  `leaving` = the page is being replaced, stop booting. `me` is null when the backend is down. */
+export async function requireLogin(needed: (me: Me) => boolean): Promise<{ me: Me | null, leaving: boolean }> {
+  let me: Me
+  try { me = await fetchMe() }
+  catch { return { me: null, leaving: false } } // backend down: let the page show its own error
+  if (me.auth.enabled && needed(me)) {
+    location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search)}`)
+    return { me, leaving: true }
+  }
+  return { me, leaving: false }
+}
+
+/** Only same-site paths may follow a login (no open redirect to another origin). Parsed the way
+ *  the browser will parse it — the URL parser drops tabs / CR / LF, so "/\t/evil.com" is "//evil.com". */
+export function safeNext(next: string | null): string {
+  if (!next || !next.startsWith('/')) return '/'
+  try {
+    const url = new URL(next, location.origin)
+    return url.origin === location.origin ? url.pathname + url.search + url.hash : '/'
+  }
+  catch {
+    return '/'
+  }
+}
 
 export async function fetchGallery(mock = false): Promise<GalleryPayload> {
   if (mock) return mockGallery()

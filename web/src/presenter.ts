@@ -1,7 +1,7 @@
 // Presenter console (presenter.html): teleprompter + controls for the stage window,
 // connected over BroadcastChannel('repogallery-show').
 import './presenter.css'
-import { fetchGallery } from './api'
+import { fetchGallery, logout, requireLogin } from './api'
 import { advanceAction, keyToCommand, SHOW_CHANNEL } from './presentation/controller'
 import type { BeatInfo, GalleryPayload, ShowChannelMessage, ShowState, ShowSummary } from './types'
 import { h } from './ui/dom'
@@ -15,13 +15,17 @@ const root = document.getElementById('presenter')!
 void main()
 
 async function main(): Promise<void> {
+  // the console drives the stage: owner account only (when login is on)
+  if (!mock && (await requireLogin(m => m.user?.role !== 'owner')).leaving) return
   let gallery: GalleryPayload | null = null
   try { gallery = await fetchGallery(mock) }
   catch (e) { console.warn('[presenter] gallery unavailable', e) }
   const summary: ShowSummary | null = gallery?.modes.presentation.show ?? null
   const micEnabled = (gallery?.modes.presentation.mic ?? 'ptt') !== 'off'
   const guideName = gallery?.guide.name ?? '琴葉'
-  const exhibitTitle = (id: string | null) => (id ? gallery?.exhibits.find(e => e.id === id)?.title ?? id : '入口')
+  const exhibitTitle = (id: string | null) => (id === 'profile'
+    ? `${gallery?.profile?.role ?? '館長'}のパネル`
+    : id ? gallery?.exhibits.find(e => e.id === id)?.title ?? id : '入口')
 
   let channel: BroadcastChannel | null = null
   try { channel = new BroadcastChannel(SHOW_CHANNEL) }
@@ -105,10 +109,11 @@ async function main(): Promise<void> {
     : null
   const timerReset = h('button', { class: 'p-mini', title: 'タイマーをリセット', onclick: resetTimer }, '↺')
   const timerStart = h('button', { class: 'p-mini', title: 'タイマー開始', onclick: () => { startTimer(); renderTimer() } }, '▶')
+  const logoutBtn = gallery?.auth?.enabled ? h('button', { class: 'p-mini p-logout', title: 'ログアウト', onclick: () => void logout() }, 'ログアウト') : null
 
   root.append(
     h('header', { class: 'p-head' },
-      h('div', {}, el.title, el.link),
+      h('div', {}, el.title, el.link, logoutBtn),
       h('div', { class: 'p-timer' }, h('div', {}, el.clock, el.clockOf, timerStart, timerReset), h('div', { class: 'p-clock-bar' }, el.clockBar)),
     ),
     h('main', { class: 'p-main' },

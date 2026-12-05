@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ.get("REPOGALLERY_URL", "http://127.0.0.1:8770")
+COOKIES: dict[str, str] = {}  # a session for the owner account when login is on (signed locally)
 WS = BASE.replace("http", "ws", 1) + "/ws"
 
 
@@ -32,7 +33,8 @@ def ok(label: str, good: bool, detail: str = "") -> bool:
 
 
 async def guide_turn() -> tuple[float | None, int, str]:
-    async with websockets.connect(WS, max_size=None) as ws:
+    headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in COOKIES.items())} if COOKIES else None
+    async with websockets.connect(WS, max_size=None, additional_headers=headers) as ws:
         await ws.send(json.dumps({"type": "hello", "mode": "exhibition"}))
         t0 = time.perf_counter()
         await ws.send(json.dumps({"type": "greet"}))
@@ -58,6 +60,28 @@ async def asr_roundtrip() -> tuple[str, float]:
     t0 = time.perf_counter()
     text = (await s.asr.awaitable(ASRRequest(audio=wav, language="ja", ignore_timestamps=False))).text
     return text, time.perf_counter() - t0
+
+
+def check_login() -> bool:
+    """Login (gallery.yaml auth): an owner account must exist; sign a session for it locally
+    (this script runs on the same machine and reads the same signing key)."""
+    sys.path.insert(0, str(ROOT))
+    from repogallery.auth import COOKIE, AuthManager
+    from repogallery.config import Settings
+
+    auth = AuthManager(Settings())
+    if not auth.enabled:
+        ok("login", True, "disabled in gallery.yaml")
+        return True
+    users = auth.store.load()
+    owner = next((u for u in users.values() if u.get("role", "owner") == "owner"), None)
+    if owner is None:
+        return ok("login accounts", False, "no owner account — run: uv run python -m repogallery user add <name>")
+    COOKIES[COOKIE] = auth.issue(owner)
+    blocked = httpx.get(f"{BASE}/api/gallery", timeout=5).status_code
+    needs = "whole site" if auth.protect == "site" else "presentation / console / owner tools"
+    return ok("login accounts", blocked in (200, 401), f"{len(users)} account(s), login needed for: {needs}"
+              + (" — anonymous /api/gallery is refused" if blocked == 401 else ""))
 
 
 def check_live_add(gallery: dict, show: dict | None) -> bool:
@@ -106,7 +130,14 @@ async def main() -> int:
     providers = health.get("providers", {})
     for name in ("llm", "tts", "asr"):
         good &= ok(f"{name} configured", bool(providers.get(name)))
-    gallery = httpx.get(f"{BASE}/api/gallery", timeout=5).json()
+    if not check_login():
+        good = False
+    resp = httpx.get(f"{BASE}/api/gallery", cookies=COOKIES, timeout=5)
+    if resp.status_code != 200:  # e.g. no owner account yet, or the server signs with another key
+        ok("gallery API", False, f"HTTP {resp.status_code} — log in once in the browser / check the login lines above")
+        print("SOMETHING IS WRONG — see NG lines")
+        return 1
+    gallery = resp.json()
     ready = [e["id"] for e in gallery["exhibits"] if e.get("ready")]
     good &= ok("exhibit cards", len(ready) == len(gallery["exhibits"]), f"{len(ready)}/{len(gallery['exhibits'])} ready")
     show = gallery["modes"]["presentation"]["show"]

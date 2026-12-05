@@ -1,6 +1,6 @@
 // Stage window: hall scene + guide + UI + WebSocket session (?mode=exhibition|presentation, ?mock=1).
 import './styles.css'
-import { fetchGallery } from './api'
+import { fetchGallery, logout, requireLogin } from './api'
 import { loadAvatar } from './avatar/avatar'
 import { createAudioEngine } from './audio/engine'
 import { createRecorder } from './audio/recorder'
@@ -10,7 +10,7 @@ import { createMockServer } from './net/mock'
 import { Session } from './net/session'
 import { PresentationController } from './presentation/controller'
 import { Stage } from './scene/stage'
-import type { GalleryPayload, GuideStatus, Mode } from './types'
+import type { GalleryPayload, GuideStatus, Me, Mode } from './types'
 import { h } from './ui/dom'
 import { Overlay, type StatusView } from './ui/overlay'
 
@@ -24,6 +24,15 @@ void boot()
 
 async function boot(): Promise<void> {
   const app = document.getElementById('app')!
+  // login (gallery.yaml auth): the stage needs an owner account; with protect: site, so does the gallery
+  let me: Me | null = null
+  if (!mock) {
+    const gate = await requireLogin(m => mode === 'presentation'
+      ? m.user?.role !== 'owner'
+      : m.auth.protect === 'site' && !m.user)
+    if (gate.leaving) return
+    me = gate.me
+  }
   let gallery: GalleryPayload
   try {
     gallery = await fetchGallery(mock)
@@ -34,10 +43,10 @@ async function boot(): Promise<void> {
     return
   }
   document.title = mode === 'presentation' ? `${gallery.site.title} — 発表` : gallery.site.title
-  run(app, gallery)
+  run(app, gallery, me)
 }
 
-function run(app: HTMLElement, gallery: GalleryPayload): void {
+function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null): void {
   const allowed = gallery.guide.expressions.filter((x): x is EmotionName => (EMOTIONS as string[]).includes(x))
   const asEmotion = (name: string | null): EmotionName | null =>
     name && (allowed as string[]).includes(name) ? name as EmotionName : null
@@ -65,7 +74,8 @@ function run(app: HTMLElement, gallery: GalleryPayload): void {
     onExhibitClick: id => visit(id),
     onFocus: (id) => {
       overlay.hideCode()
-      overlay.showInfo(cardOf(id))
+      if (id === 'profile' && gallery.profile) overlay.showProfile(gallery.profile)
+      else overlay.showInfo(cardOf(id))
       overlay.setActiveNav(id)
     },
   })
@@ -94,7 +104,10 @@ function run(app: HTMLElement, gallery: GalleryPayload): void {
     onDemoClosed: id => session.demoClosed(id),
     onPttStart: () => void pttStart(),
     onPttEnd: () => void pttEnd(),
+    onLogout: () => void logout(),
   })
+  // who is signed in (exhibition topbar; the projected stage stays clean)
+  if (mode === 'exhibition' && me?.auth.enabled) overlay.setUser(me.user, me.auth.protect)
 
   // ── session ──
   const session = new Session({
@@ -158,9 +171,11 @@ function run(app: HTMLElement, gallery: GalleryPayload): void {
         if (state.running && overlay.openDemoId) overlay.closeDemo(true)
         controller?.setShow(state)
       },
+      onConnectFailed: () => void recheckLogin(),
       onError: (code, message) => {
         console.warn('[server]', code, message)
-        if (mode === 'exhibition' || code === 'live_add') overlay.toast(`エラー: ${message}`)
+        if (code === 'login') void recheckLogin()
+        else if (mode === 'exhibition' || code === 'live_add') overlay.toast(`エラー: ${message}`)
       },
       onExhibitPending: (id, repo, title) => live.pending(id, repo, title),
       onExhibitProgress: (id, p) => live.progress(id, p),
@@ -185,6 +200,15 @@ function run(app: HTMLElement, gallery: GalleryPayload): void {
   // ── helpers ──
   function busy(): boolean {
     return !!engine?.speaking || serverStatus !== 'idle'
+  }
+
+  // The login can end while the page stays open (password changed, 12 h passed): the server then
+  // refuses the reconnect. Ask /api/me (at most every 5 s) and go to the login page if needed.
+  let lastLoginCheck = 0
+  async function recheckLogin(): Promise<void> {
+    if (mock || !me?.auth.enabled || Date.now() - lastLoginCheck < 5000) return
+    lastLoginCheck = Date.now()
+    await requireLogin(m => mode === 'presentation' ? m.user?.role !== 'owner' : m.auth.protect === 'site' && !m.user)
   }
 
   function resetVoiceUi(): void {

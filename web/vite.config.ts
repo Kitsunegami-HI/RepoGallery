@@ -22,6 +22,7 @@ export default defineConfig({
       input: {
         main: here('./index.html'),
         presenter: here('./presenter.html'),
+        login: here('./login.html'),
       },
     },
   },

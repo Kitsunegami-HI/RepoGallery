@@ -33,6 +33,7 @@ from fastapi import WebSocket
 
 from . import prompts
 from .live import LiveAddError
+from .profile import PROFILE_ID
 from .providers.llm import assistant_tool_message
 from .speech import SentenceSplitter, SpeakableFilter, detect_emotion, for_subtitle, for_tts
 from .tools import CODE_TOOLS, run_tool, tool_specs
@@ -159,7 +160,8 @@ class GuideSession:
         self.audio_buf = bytearray()
         self.send_lock = asyncio.Lock()
         self.closed = False
-        self.trusted = False  # set by the app: owner-only actions need a connection from this machine
+        self.trusted = False  # set by the app: owner-only actions (signed-in owner, or this machine without login)
+        self.user: dict | None = None  # signed-in account {name, display, role}, if any
         self.beat_running = False
         # every message carries the turn id; after an interrupt the client drops stale turns'
         # sentences/commands and the audio frames that follow them
@@ -293,7 +295,12 @@ class GuideSession:
     async def _hello(self, msg: dict) -> None:
         mode = msg.get("mode")
         self.mode = mode if mode in ("exhibition", "presentation") else "exhibition"
-        await self.send_json("ready", mode=self.mode, guide_name=self.app.settings.guide.get("name", ""))
+        if self.mode == "presentation" and self.app.auth.enabled and not self.trusted:
+            # the stage page is behind the login; a connection without it only gets the open gallery
+            self.mode = "exhibition"
+            await self.send_json("error", code="login", message="発表モードには作者アカウントでのログインが必要です")
+        await self.send_json("ready", mode=self.mode, guide_name=self.app.settings.guide.get("name", ""),
+                             user=self.user)
         await self.send_json("status", state="idle")
         if self.mode == "presentation":
             if msg.get("reset"):
@@ -302,9 +309,20 @@ class GuideSession:
         asyncio.create_task(self.app.warmup())
 
     async def _greet(self) -> None:
-        await self._speak(prompts.GREET, record_user="（入館した）")
+        user = self.user
+        if user and user["role"] == "owner":
+            await self._speak(prompts.GREET_OWNER, record_user="（作者さんがログインして入館した）")
+        elif user:
+            name = user["display"] or user["name"]
+            await self._speak(prompts.GREET_USER.format(name=name), record_user=f"（{name}さんがログインして入館した）")
+        else:
+            await self._speak(prompts.GREET, record_user="（入館した）")
 
     async def _visit(self, ex_id: str | None) -> None:
+        if ex_id == PROFILE_ID and self.app.profile.available:
+            await self.focus_now(PROFILE_ID)
+            await self._speak(prompts.VISIT_PROFILE, record_user="（入口のスタッフ紹介パネルの前に来た）")
+            return
         exhibit = self.app.gallery.get(ex_id)
         await self.focus_now(exhibit.id if exhibit else None)
         if exhibit is None:
@@ -317,7 +335,7 @@ class GuideSession:
         if self.mode == "presentation":
             await self._beat(presenter_text=text)
             return
-        matched = self.app.gallery.match(text)
+        matched = self.app.gallery.match(text) or self._profile_named(text)
         if matched and matched != self.current:
             await self.focus_now(matched)
         await self._speak(text, record_user=text, tools={"nav", "code"})
@@ -334,6 +352,12 @@ class GuideSession:
             return
         await self.send_json("transcript.user", text=text)
         await self._input(text)
+
+    def _profile_named(self, text: str) -> str | None:
+        """The author's panel, when the visitor names the director (館長 / the author's name)."""
+        low = text.lower()
+        profile = self.app.profile
+        return PROFILE_ID if profile.available and any(a in low for a in profile.aliases()) else None
 
     # ── presentation ────────────────────────────────────────────
     async def send_show_state(self) -> None:
@@ -374,7 +398,10 @@ class GuideSession:
         self.beat_running = True
         await self.send_show_state()
         try:
-            if beat.focus:
+            if beat.focus == PROFILE_ID and self.app.profile.available:
+                if self.current != PROFILE_ID:
+                    await self.focus_now(PROFILE_ID)
+            elif beat.focus:
                 target = None if beat.focus == "entrance" else self.app.gallery.get(beat.focus)
                 target_id = target.id if target else None
                 if (beat.focus == "entrance" or target is not None) and target_id != self.current:

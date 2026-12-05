@@ -9,6 +9,8 @@ interface Flight {
   t: number
   duration: number
   polar: boolean
+  /** big turn: interpolate the view direction (yaw / pitch) instead of the look-at point */
+  turn: boolean
   midFired: boolean
   onMid?: () => void
   onDone?: () => void
@@ -63,12 +65,16 @@ export class CameraRig {
     const a = toPolar(from.position)
     const b = toPolar(pose.position)
     const polar = Math.abs(wrap(b.a - a.a)) < 2.0 && a.r > 1 && b.r > 1
+    const dirA = from.target.clone().sub(from.position)
+    const dirB = pose.target.clone().sub(pose.position)
+    const turn = dirA.lengthSq() > 1e-6 && dirB.lengthSq() > 1e-6 && dirA.angleTo(dirB) > (100 * Math.PI) / 180
     this.flight = {
       from,
       to: { position: pose.position.clone(), target: pose.target.clone() },
       t: 0,
       duration: opts.duration ?? 1.6,
       polar,
+      turn,
       midFired: false,
       onMid: opts.onMid,
       onDone: opts.onDone,
@@ -96,7 +102,22 @@ export class CameraRig {
         this.pos.lerpVectors(f.from.position, f.to.position, e)
         this.pos.y += Math.sin(Math.PI * e) * 0.9
       }
-      this.target.lerpVectors(f.from.target, f.to.target, e)
+      if (f.turn) {
+        const da = f.from.target.clone().sub(f.from.position)
+        const db = f.to.target.clone().sub(f.to.position)
+        const yawA = Math.atan2(da.x, -da.z)
+        const yawB = Math.atan2(db.x, -db.z)
+        const pitchA = Math.atan2(da.y, Math.hypot(da.x, da.z))
+        const pitchB = Math.atan2(db.y, Math.hypot(db.x, db.z))
+        const yaw = yawA + wrap(yawB - yawA) * e
+        const pitch = THREE.MathUtils.lerp(pitchA, pitchB, e)
+        const dist = THREE.MathUtils.lerp(da.length(), db.length(), e)
+        this.target.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch))
+          .multiplyScalar(dist).add(this.pos)
+      }
+      else {
+        this.target.lerpVectors(f.from.target, f.to.target, e)
+      }
       if (!f.midFired && f.t >= 0.5) {
         f.midFired = true
         f.onMid?.()

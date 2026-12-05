@@ -7,6 +7,7 @@ import { Sparkles, contactShadow } from './fx'
 import { createExhibits, type Exhibits } from './exhibits'
 import { createHall, type Hall } from './hall'
 import { computeLayout, HALL, isReserved, type Layout, renameSlot, RESERVED_PREFIX, type Station } from './layout'
+import { createProfilePanel, PROFILE_ID, profileStation, type ProfilePanel } from './profile'
 import { CameraRig } from './rig'
 
 export interface StageOptions {
@@ -24,6 +25,7 @@ export class Stage {
   readonly layout: Layout
   private hall: Hall
   private exhibits: Exhibits
+  private profile: ProfilePanel | null = null
   private sparkles = new Sparkles()
   private shadow = contactShadow()
   private faceLight: THREE.DirectionalLight
@@ -55,6 +57,10 @@ export class Stage {
     this.layout = computeLayout(gallery.exhibits.map(e => e.id), gallery.live_add?.reserve ?? 0)
     this.hall = createHall(this.scene, renderer, this.layout)
     this.exhibits = createExhibits(this.scene, gallery.exhibits, this.layout.slots, this.hall.goldMaterial)
+    if (gallery.profile) {
+      this.profile = createProfilePanel(this.scene, gallery.profile, this.hall.goldMaterial)
+      this.layout.stations.set(PROFILE_ID, profileStation())
+    }
     this.scene.add(this.sparkles.group, this.shadow)
     this.shadow.visible = false
 
@@ -178,11 +184,12 @@ export class Stage {
     this.rig.update(dt, this.time)
     this.hall.update(this.time)
     this.exhibits.update(dt, this.time)
+    this.profile?.update(dt, this.time, this._focus, this.hoverId)
     this.sparkles.update(dt)
 
     if (this.opts.interactive && this.pointerActive && !this.rig.moving) {
       this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-      this.setHover(this.exhibits.pick(this.raycaster))
+      this.setHover(this.exhibits.pick(this.raycaster) ?? this.profile?.pick(this.raycaster) ?? null)
     }
     else if (this.hoverId) {
       this.setHover(null)
@@ -232,7 +239,7 @@ export class Stage {
       const r = el.getBoundingClientRect()
       this.pointerNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
       this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-      const id = this.exhibits.pick(this.raycaster)
+      const id = this.exhibits.pick(this.raycaster) ?? this.profile?.pick(this.raycaster) ?? null
       if (id) this.opts.onExhibitClick?.(id)
     })
   }

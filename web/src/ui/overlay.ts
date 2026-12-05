@@ -1,6 +1,6 @@
 // HTML overlay: splash, status, subtitles, info card, navigator, chat + push-to-talk,
 // demo monitor, code panel, listening indicator and toasts.
-import type { CodeSearch, CodeShow, ExhibitCard, GalleryPayload, Mode, UiCommand } from '../types'
+import type { CodeSearch, CodeShow, ExhibitCard, GalleryPayload, Mode, ProfileInfo, UiCommand, UserInfo } from '../types'
 import { CodePanel } from './code'
 import { formatStars, h, stripTags } from './dom'
 
@@ -14,6 +14,7 @@ export interface OverlayCallbacks {
   onDemoClosed(exhibitId: string): void
   onPttStart(): void
   onPttEnd(): void
+  onLogout(): void
 }
 
 type DemoOpen = Extract<UiCommand, { action: 'demo.open' }>
@@ -40,6 +41,7 @@ export class Overlay {
 
   // hud
   private statusEl!: HTMLElement
+  private userEl!: HTMLElement
   private statusLabel!: HTMLElement
   private subWrap!: HTMLElement
   private subName!: HTMLElement
@@ -145,7 +147,8 @@ export class Overlay {
     this.statusLabel = h('span', { class: 'status-label', text: STATUS_LABEL.disconnected })
     this.statusEl = h('div', { class: 'status s-disconnected' }, h('span', { class: 'status-dot' }), this.statusLabel)
     const brand = h('div', { class: 'brand' }, h('span', { class: 'brand-mark', text: '✦' }), h('span', { text: this.g.site.title }))
-    this.root.appendChild(h('div', { class: 'topbar' }, brand, this.statusEl))
+    this.userEl = h('div', { class: 'user-chip' })
+    this.root.appendChild(h('div', { class: 'topbar' }, brand, h('div', { class: 'topbar-right' }, this.userEl, this.statusEl)))
 
     this.subName = h('div', { class: 'sub-name', text: this.guideName })
     this.subText = h('div', { class: 'sub-text' })
@@ -162,6 +165,16 @@ export class Overlay {
 
     this.toastEl = h('div', { class: 'toast' })
     this.root.appendChild(this.toastEl)
+  }
+
+  /** Signed-in account chip (exhibition mode): name + logout, or a login link for visitors. */
+  setUser(user: UserInfo | null, protect: 'site' | 'owner'): void {
+    const next = encodeURIComponent(location.pathname + location.search)
+    this.userEl.replaceChildren(user
+      ? h('span', { class: 'user-name', text: `${user.display || user.name}${user.role === 'owner' ? '（作者）' : ''}` })
+      : h('a', { class: 'user-login', href: `/login.html?next=${next}` }, protect === 'owner' ? '作者ログイン' : 'ログイン'))
+    if (user) this.userEl.appendChild(h('button', { class: 'user-logout', onclick: () => this.cb.onLogout() }, 'ログアウト'))
+    this.userEl.classList.add('visible')
   }
 
   setGuideName(name: string): void {
@@ -238,6 +251,30 @@ export class Overlay {
     this.info.classList.add('visible')
   }
 
+  /** The director's card (entrance staff panel). */
+  showProfile(p: ProfileInfo): void {
+    this.infoId = p.id
+    const body = h('div', { class: 'info-inner info-profile' },
+      h('div', { class: 'info-repo', text: 'STAFF — スタッフ紹介' }),
+      h('div', { class: 'profile-head' },
+        h('span', { class: 'profile-role', text: p.role }),
+        h('h2', { class: 'info-title', text: p.name }),
+      ),
+      p.reading ? h('div', { class: 'profile-reading', text: p.reading }) : null,
+      p.tagline ? h('p', { class: 'info-tagline', text: p.tagline }) : null,
+      p.greeting ? h('p', { class: 'profile-greeting', text: p.greeting }) : null,
+      p.skills.length ? h('div', { class: 'chips' }, ...p.skills.map(t => h('span', { class: 'chip', text: t }))) : null,
+      ...p.staff.map(s => h('div', { class: 'profile-staff' }, h('b', { text: `${s.role}　${s.name}` }), h('span', { text: s.note }))),
+      p.links.length
+        ? h('div', { class: 'info-actions' }, ...p.links.map(l => h('a', { class: 'btn', href: l.url, target: '_blank', rel: 'noopener' }, `${l.label} ↗`)))
+        : null,
+    )
+    this.info.replaceChildren(body)
+    this.info.classList.remove('visible')
+    void this.info.offsetWidth
+    this.info.classList.add('visible')
+  }
+
   /** Re-render the card in place if it is the one on screen (live add streaming in). */
   refreshInfo(card: ExhibitCard): void {
     if (this.infoId !== card.id || !this.info.classList.contains('visible')) return
@@ -303,6 +340,7 @@ export class Overlay {
       this.nav.appendChild(el)
     }
     chip(null, '入口')
+    if (this.g.profile) chip(this.g.profile.id, this.g.profile.role, 'STAFF')
     this.g.exhibits.forEach((e, i) => chip(e.id, e.title, `No.${i + 1}`))
     this.root.appendChild(this.nav)
   }

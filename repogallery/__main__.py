@@ -1,4 +1,4 @@
-"""CLI: `python -m repogallery serve | ingest | add | remove`."""
+"""CLI: `python -m repogallery serve | ingest | add | remove | user`."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ def main(argv: list[str] | None = None) -> None:
     serve = sub.add_parser("serve", help="run the gallery server (default)")
     serve.add_argument("--host")
     serve.add_argument("--port", type=int)
+    serve.add_argument("--open", action="store_true", help="open the stage and the presenter console once the server is up")
     ing = sub.add_parser("ingest", help="turn the repositories in gallery.yaml into exhibit cards")
     ing.add_argument("ids", nargs="*", help="only these exhibit ids")
     ing.add_argument("-f", "--force", action="store_true", help="regenerate even if the repo is unchanged")
@@ -29,6 +30,13 @@ def main(argv: list[str] | None = None) -> None:
     add.add_argument("repo", help="owner/name or a github.com URL")
     rem = sub.add_parser("remove", help="remove exhibits that were added (never touches gallery.yaml)")
     rem.add_argument("ids", nargs="*", help="exhibit ids (default: all added exhibits)")
+    usr = sub.add_parser("user", help="login accounts (username + password, stored hashed in data/users.json)")
+    usr.add_argument("action", choices=["add", "passwd", "remove", "list", "ensure"])
+    usr.add_argument("name", nargs="?", help="username (add / passwd / remove)")
+    usr.add_argument("--display", help="name the guide calls this person (add)")
+    usr.add_argument("--guest", action="store_true", help="may only look around: no presentation, no live add (add)")
+    usr.add_argument("--generate", action="store_true", help="random password (secrets.token_urlsafe(24)), shown once")
+    usr.add_argument("--password-stdin", action="store_true", help="read the password from stdin (scripts)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -44,6 +52,13 @@ def main(argv: list[str] | None = None) -> None:
         from .ingest import add as add_repo
 
         asyncio.run(add_repo(settings, args.repo))
+        return
+    if args.cmd == "user":
+        from .auth import cli
+
+        if args.action in ("add", "passwd", "remove") and not args.name:
+            parser.error(f"user {args.action} needs a username")
+        cli(settings, args)
         return
     if args.cmd == "remove":
         from .ingest import forget_added
@@ -61,7 +76,9 @@ def main(argv: list[str] | None = None) -> None:
 
     host = getattr(args, "host", None) or settings.server.get("host", "127.0.0.1")
     port = getattr(args, "port", None) or int(settings.server.get("port", 8770))
-    uvicorn.run(create_app(settings), host=host, port=port, log_level="info")
+    base = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}"
+    pages = [f"{base}/?mode=presentation", f"{base}/presenter.html"] if getattr(args, "open", False) else []
+    uvicorn.run(create_app(settings, open_pages=pages), host=host, port=port, log_level="info")
 
 
 if __name__ == "__main__":

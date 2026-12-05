@@ -52,6 +52,11 @@ data/media/*
 # live add state (repos added on stage; reset with `repogallery remove`)
 data/added.json
 
+# login accounts (password hashes) and the cookie signing key
+data/users.json
+data/users.json.*.tmp
+data/.session_secret
+
 # local Claude Code settings (machine-specific paths)
 .claude/settings.local.json
 .claude/launch.json

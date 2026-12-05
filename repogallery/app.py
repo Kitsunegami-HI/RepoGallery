@@ -8,16 +8,19 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .auth import COOKIE, HASH_SLOTS, AuthManager, public_user
 from .code import CodeLibrary
 from .config import ROOT, Settings
 from .demos import DemoManager
 from .exhibits import Exhibit, Gallery
 from .live import LiveAdder
+from .profile import Profile
 from .providers import build_asr, build_llm, build_tts
 from .session import GuideSession
 from .show import Show, load_show
@@ -68,6 +71,15 @@ class AppState:
         self.asr = build_asr(s)
         self.demos = DemoManager(s)
         self.code = CodeLibrary(s)
+        self.auth = AuthManager(s)
+        self.profile = Profile(s)
+
+    def owner(self, user: dict | None, client_host: str | None, origin: str | None) -> bool:
+        """May this connection use the owner's tools (presentation, live add, reload)?
+        With login enabled: a signed-in owner account. Without it: this machine only."""
+        if self.auth.enabled:
+            return user is not None and user["role"] == "owner"
+        return is_owner(client_host, origin)
 
     def reload(self) -> None:
         self.settings = Settings(self.settings.path)
@@ -130,10 +142,12 @@ class AppState:
             "exhibits": [self.public_card(e) for e in self.gallery.items],
             "live_add": {"enabled": self.live.enabled, "reserve": self.live.reserve,
                          "pending": self.live.job.id if self.live.job and self.live.job.running else None},
+            "auth": {"enabled": self.auth.enabled, "protect": self.auth.protect},
+            "profile": self.profile.public(),
         }
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, open_pages: list[str] | None = None) -> FastAPI:
     state = AppState(settings or Settings())
 
     async def keepalive() -> None:
@@ -144,8 +158,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        try:
+            first = state.auth.ensure_first_user()
+        except ValueError as exc:  # e.g. auth.username is not a valid account name: start anyway, say why
+            log.error("could not create the first login account: %s", exc)
+            first = None
+        if state.auth.enabled and state.auth.store.error:
+            log.error("login is on but %s is unreadable — fix it, nobody can log in", state.auth.store.path)
+        if first:  # like the hands-on: a strong random password, shown once on this console only
+            print("\n" + "=" * 60 + "\n  ログイン用のアカウントを作成しました（この画面にだけ表示されます）\n"
+                  f"    ユーザー名: {first[0]}\n    パスワード: {first[1]}\n"
+                  "  変更: uv run python -m repogallery user passwd " + first[0] + "\n" + "=" * 60 + "\n", flush=True)
         task = asyncio.create_task(keepalive())
         asyncio.create_task(state.warmup(force=True))
+        if open_pages:  # after startup, so the first load does not hit a server that is not listening yet
+            import webbrowser
+
+            loop = asyncio.get_running_loop()
+            loop.call_later(1.0, lambda: [loop.run_in_executor(None, webbrowser.open, url) for url in open_pages])
         try:
             yield
         finally:
@@ -156,6 +186,65 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="RepoGallery", lifespan=lifespan)
     app.state.gallery = state
+    hash_slots = asyncio.Semaphore(HASH_SLOTS)
+
+    @app.middleware("http")
+    async def login_gate(request: Request, call_next):
+        """Pages and files behind the login (auth.protect) need a signed-in user."""
+        need = state.auth.requirement(request.url.path, request.query_params.getlist("mode"))
+        if need and state.auth.user_from(request.cookies) is None:
+            if need == "page":
+                target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+                return RedirectResponse(f"/login.html?next={quote(target, safe='')}", status_code=303)
+            return JSONResponse({"error": "login required"}, status_code=401)
+        return await call_next(request)
+
+    @app.get("/api/me")
+    async def me(request: Request) -> dict:
+        s = state.settings
+        return {"auth": {"enabled": state.auth.enabled, "protect": state.auth.protect},
+                "user": state.auth.user_from(request.cookies),
+                "site": {"title": s.site.get("title", "RepoGallery"), "subtitle": s.site.get("subtitle", "")}}
+
+    @app.post("/api/login")
+    async def login(request: Request) -> JSONResponse:
+        auth = state.auth
+        if not auth.enabled:
+            return JSONResponse({"ok": True, "user": None})
+        if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        client = request.client.host if request.client else "?"
+        wait = auth.begin_attempt(client)  # counted before the slow hash: parallel guesses hit the limit too
+        if wait:
+            when = f"{int(wait) + 1}秒" if wait < 60 else f"{int(wait // 60) + 1}分"
+            return JSONResponse({"error": f"失敗が続いたため、{when}ほど待ってからもう一度試してください。"}, status_code=429)
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        name, password = str(body.get("username") or "").strip()[:64], str(body.get("password") or "")[:256]
+        user = None
+        if name and password:
+            async with hash_slots:  # at most a couple of PBKDF2 runs at once
+                user = await asyncio.to_thread(auth.check_password, name, password)
+        if user is None:
+            log.info("login failed for %r from %s", name[:32], client)
+            return JSONResponse({"error": "ユーザー名またはパスワードが違います。"}, status_code=401)
+        auth.attempt_succeeded(client)
+        log.info("login: %s", user["name"])
+        response = JSONResponse({"ok": True, "user": public_user(user)})
+        response.set_cookie(COOKIE, auth.issue(user), max_age=int(auth.ttl), path="/", httponly=True,
+                            samesite="lax", secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/api/logout")
+    async def logout(request: Request) -> JSONResponse:
+        if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(COOKIE, path="/")
+        return response
 
     @app.get("/api/health")
     async def health() -> dict:
@@ -168,8 +257,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/reload")
     async def reload(request: Request) -> dict:
-        if not is_owner(request.client.host if request.client else None, request.headers.get("origin")):
-            raise HTTPException(status_code=403, detail="only the gallery owner's machine can reload")
+        if not state.owner(state.auth.user_from(request.cookies), request.client.host if request.client else None,
+                           request.headers.get("origin")):
+            raise HTTPException(status_code=403, detail="only the gallery owner can reload")
         state.reload()
         return {"ok": True}
 
@@ -180,10 +270,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("refused a WebSocket from origin %s", origin)
             await ws.close(code=1008)
             return
+        user = state.auth.user_from(ws.cookies)
+        if state.auth.enabled and state.auth.protect == "site" and user is None:
+            await ws.close(code=1008)  # the whole site is behind the login
+            return
         await ws.accept()
         session = GuideSession(ws, state)
-        # owner-only actions (live add / reset) are accepted from this machine and a local page only
-        session.trusted = is_owner(ws.client.host if ws.client else None, origin)
+        session.user = user
+        # owner-only actions (presentation, live add / reset): a signed-in owner (or, without login, this machine)
+        session.trusted = state.owner(user, ws.client.host if ws.client else None, origin)
         state.sessions.add(session)
         try:
             while True:

@@ -6,6 +6,7 @@ site:
   subtitle: GitHub リポジトリの展覧会
   owner: Kitsunegami
   language: ja                     # 导览语言（提示词/字幕/展品卡生成都用它）
+  profile_file: profile.yaml       # 館長（作者）介绍：入口的「スタッフ紹介」展板 + 琴葉介绍你时的依据
 
 server:
   host: 127.0.0.1
@@ -75,6 +76,20 @@ guide:
   # 被问到技术细节时，导览员可以搜索/阅读展品源码再回答（源码在 ingest 时缓存到 data/code/）。
   # 默认只读公开仓库；单个展品写 code: false 可关掉，私有仓库要写 code: true 才会读。
   code_reading: true
+
+# ── 登录（活动的必做项：用户名 + 密码认证，参考 ハンズオン 里 Gradio 的 auth）──────────
+# 账号只保存密码哈希（data/users.json，不进 git）。常用命令：
+#   uv run python -m repogallery user add <名字>                       会让你输入密码（不显示）
+#   uv run python -m repogallery user passwd <名字>                    改密码（旧的登录会失效）
+#   uv run python -m repogallery user add <名字> --guest --display 審査員   只能参观的账号
+#   uv run python -m repogallery user list
+# 还没有账号时：start.cmd 会先让你创建；直接起服务器则像 ハンズオン 一样用 secrets.token_urlsafe(24)
+# 生成一个强密码，只在服务器窗口里显示一次。
+auth:
+  enabled: true
+  protect: site                    # site = 整个网站都要先登录（同 ハンズオン）| owner = 访客自由参观，只有发表模式/控制台/现场添加要登录
+  username: kitsunegami            # 自动创建第一个账号时用的名字
+  session_hours: 12                # 登录保持多久（小时）
 
 # ── 现场添加展品（发表时「当场把仓库变成展品」）──────────────────
 # 只接受本机浏览器发来的请求；部署到公网时请关掉。加进来的仓库记在 data/added.json，

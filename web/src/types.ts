@@ -15,6 +15,32 @@ export interface GalleryPayload {
   exhibits: ExhibitCard[]
   /** Live add: empty frames kept in the hall for repositories added on stage. */
   live_add?: { enabled: boolean, reserve: number, pending?: string | null }
+  auth?: { enabled: boolean, protect: 'site' | 'owner' }
+  /** The director (the author): entrance staff panel + info card (profile.yaml). */
+  profile?: ProfileInfo | null
+}
+
+export interface ProfileInfo {
+  id: 'profile'
+  name: string
+  reading: string
+  role: string
+  tagline: string
+  emblem: string
+  photo: string | null
+  greeting: string
+  skills: string[]
+  links: { label: string, url: string }[]
+  staff: { name: string, role: string, note: string }[]
+}
+
+export interface UserInfo { name: string, display: string, role: 'owner' | 'guest' }
+
+/** GET /api/me */
+export interface Me {
+  auth: { enabled: boolean, protect: 'site' | 'owner' }
+  user: UserInfo | null
+  site: { title: string, subtitle: string }
 }
 
 export interface ExhibitCard {
@@ -101,7 +127,7 @@ export type LiveProgress
 export interface LiveStatus { id: string, repo: string, label: string, state: 'working' | 'done' | 'failed' }
 
 export type ServerMessage
-  = | { type: 'ready', mode: Mode, guide_name: string }
+  = | { type: 'ready', mode: Mode, guide_name: string, user?: UserInfo | null }
     | { type: 'status', state: GuideStatus }
     | { type: 'transcript.user', text: string }
     | { type: 'message.delta', text: string }

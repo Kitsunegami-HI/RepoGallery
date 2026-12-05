@@ -1,0 +1,359 @@
+"""Username + password login — the event's required feature, modelled on the hands-on's
+`demo.launch(auth=(user, password))` with a password from `secrets.token_urlsafe(24)`.
+
+Kept from the hands-on: a username/password gate in front of the portfolio, and a strong
+random password when none is chosen. Added on purpose:
+- passwords are stored only as salted PBKDF2-SHA256 hashes (data/users.json, gitignored);
+- the login lives in an HMAC-signed, HttpOnly, SameSite=Lax cookie (no server-side state);
+  changing a password signs out that user's other sessions;
+- repeated failures from one address are locked out for a few minutes;
+- accounts are "owner" (may present, add repos live, reload) or "guest" (may only look);
+- `auth.protect` decides what needs a login: `site` (everything, like the hands-on) or
+  `owner` (visitors browse freely; presentation, presenter console and owner tools need it).
+
+    uv run python -m repogallery user add <name>                # asks for the password (not echoed)
+    uv run python -m repogallery user add <name> --generate     # random password, shown once
+    uv run python -m repogallery user add <name> --guest --display 審査員
+    uv run python -m repogallery user passwd <name> | remove <name> | list | ensure
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import posixpath
+import re
+import secrets
+import time
+from collections import deque
+from pathlib import Path
+from typing import TYPE_CHECKING, Mapping
+
+if TYPE_CHECKING:
+    from .config import Settings
+
+log = logging.getLogger(__name__)
+
+COOKIE = "rg_session"
+ITERATIONS = 600_000            # OWASP 2023 guidance for PBKDF2-HMAC-SHA256
+# failed logins per address within the window → locked until the oldest failure leaves it.
+# This machine (the stage laptop) gets more room: a typo streak on stage must not lock the show.
+LIMITS = {"remote": (5, 300.0), "local": (10, 60.0)}
+LOCAL = {"127.0.0.1", "::1", "localhost"}
+HASH_SLOTS = 2                  # concurrent PBKDF2 checks (keeps login floods off the shared thread pool)
+NAME_RX = re.compile(r"^[A-Za-z0-9_.\-]{1,32}$")
+PUBLIC_PATHS = {"/login.html", "/api/login", "/api/logout", "/api/me", "/api/health", "/favicon.ico"}
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def hash_password(password: str, iterations: int = ITERATIONS) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${_b64(salt)}${_b64(digest)}"
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        algo, iterations, salt, digest = encoded.split("$")
+        if algo != "pbkdf2_sha256":
+            return False
+        calc = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), _unb64(salt), int(iterations))
+        return hmac.compare_digest(calc, _unb64(digest))
+    except (ValueError, TypeError):
+        return False
+
+
+class UserStore:
+    """data/users.json: [{name, display, role, hash, sv}] — `sv` (session version) is a fresh random
+    value on every password change, so older sessions of that name never come back.
+
+    A file that exists but cannot be read is never overwritten (and nobody can log in until it is
+    fixed): losing every account to a stray BOM or typo would be worse than a locked door."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.error: str | None = None
+        self._cache: tuple[float, dict[str, dict]] | None = None
+
+    def load(self) -> dict[str, dict]:
+        try:
+            mtime = self.path.stat().st_mtime
+        except FileNotFoundError:
+            self.error = None
+            return {}
+        except OSError as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+            return {}
+        if self._cache and self._cache[0] == mtime:
+            return self._cache[1]
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+            if not isinstance(raw, dict) or not isinstance(raw.get("users", []), list):
+                raise ValueError("expected {\"users\": [...]}")
+        except (OSError, ValueError) as exc:  # JSONDecodeError is a ValueError
+            self.error = f"{type(exc).__name__}: {exc}"
+            log.error("users file %s is unreadable (%s) — nobody can log in until it is fixed", self.path, self.error)
+            self._cache = (mtime, {})
+            return {}
+        self.error = None
+        users = {u["name"]: u for u in raw.get("users", [])
+                 if isinstance(u, dict) and u.get("name") and u.get("hash")}
+        self._cache = (mtime, users)
+        return users
+
+    def _for_update(self) -> dict[str, dict]:
+        users = self.load()
+        if self.error:
+            raise ValueError(f"{self.path} を読めません（{self.error}）。中身を直すか別名で退避してから、もう一度実行してください。"
+                             "既存のアカウントを消さないよう、上書きはしません。")
+        return dict(users)
+
+    def save(self, users: dict[str, dict]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f"{self.path.name}.{secrets.token_hex(4)}.tmp")
+        tmp.write_text(json.dumps({"users": list(users.values())}, ensure_ascii=False, indent=2), encoding="utf-8")
+        for attempt in range(5):  # Windows: the target may be open for a moment (antivirus, a reader)
+            try:
+                tmp.replace(self.path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                time.sleep(0.1 * (attempt + 1))
+        self._cache = None
+
+    def get(self, name: str) -> dict | None:
+        return self.load().get(name)
+
+    def set_password(self, name: str, password: str, *, display: str | None = None, role: str | None = None) -> dict:
+        if not NAME_RX.match(name):
+            raise ValueError("ユーザー名は半角英数字と _ . - で 1〜32 文字にしてください")
+        if len(password) < 8:
+            raise ValueError("パスワードは 8 文字以上にしてください")
+        users = self._for_update()
+        old = users.get(name) or {}
+        users[name] = {
+            "name": name,
+            "display": display if display is not None else old.get("display", ""),
+            "role": role or old.get("role") or "owner",
+            "hash": hash_password(password),
+            "sv": secrets.token_hex(8),  # sessions signed before this change (or for a removed namesake) stop working
+        }
+        self.save(users)
+        return users[name]
+
+    def remove(self, name: str) -> bool:
+        users = self._for_update()
+        if users.pop(name, None) is None:
+            return False
+        self.save(users)
+        return True
+
+
+def public_user(user: dict) -> dict:
+    return {"name": user["name"], "display": user.get("display") or user["name"],
+            "role": "guest" if user.get("role") == "guest" else "owner"}
+
+
+class AuthManager:
+    def __init__(self, settings: "Settings"):
+        cfg = settings.section("auth")
+        self.enabled = bool(cfg.get("enabled", False))
+        self.protect = "owner" if cfg.get("protect") == "owner" else "site"
+        self.ttl = max(0.1, float(cfg.get("session_hours", 12))) * 3600
+        self.default_name = str(cfg.get("username") or "owner")
+        self.store = UserStore(settings.path_of(cfg.get("users_file") or "data/users.json"))
+        self.secret = self._secret(settings, cfg)
+        self._failures: dict[str, deque] = {}
+        self._dummy: str | None = None
+
+    @staticmethod
+    def _secret(settings: "Settings", cfg: dict) -> bytes:
+        """Cookie signing key: $SESSION_SECRET (or `secret_env`), else a random key kept in data/."""
+        env = settings.secret(cfg.get("secret_env") or "SESSION_SECRET")
+        if env:
+            return env.encode("utf-8")
+        path = settings.data_dir / ".session_secret"
+        try:
+            key = path.read_bytes()
+            if len(key) >= 32:
+                return key
+        except OSError:
+            pass
+        key = secrets.token_bytes(32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(key)
+        return key
+
+    # ── who is this? ───────────────────────────────────────────
+    def issue(self, user: dict) -> str:
+        payload = _b64(json.dumps({"u": user["name"], "sv": user.get("sv", 0),
+                                   "exp": int(time.time() + self.ttl)}).encode("utf-8"))
+        return f"{payload}.{_b64(hmac.new(self.secret, payload.encode('ascii'), hashlib.sha256).digest())}"
+
+    def user_from_token(self, token: str | None) -> dict | None:
+        if not token or token.count(".") != 1:
+            return None
+        payload, sig = token.split(".")
+        expect = _b64(hmac.new(self.secret, payload.encode("ascii", "replace"), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig.encode("ascii", "replace"), expect.encode("ascii")):
+            return None
+        try:
+            data = json.loads(_unb64(payload))
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(data, dict) or float(data.get("exp", 0)) < time.time():
+            return None
+        user = self.store.get(str(data.get("u")))
+        if user is None or user.get("sv", 0) != data.get("sv"):
+            return None
+        return public_user(user)
+
+    def user_from(self, cookies: Mapping[str, str]) -> dict | None:
+        return self.user_from_token(cookies.get(COOKIE)) if self.enabled else None
+
+    # ── what needs a login? ────────────────────────────────────
+    def requirement(self, path: str, modes: list[str]) -> str | None:
+        """None = open; "page" = redirect to the login page; "api" = answer 401.
+
+        Decided on the path the static files will actually resolve: normalised, case-folded
+        (Windows), with `..` / backslashes never counting as the public /_app/ folder."""
+        if not self.enabled:
+            return None
+        odd = ".." in path or "\\" in path
+        norm = posixpath.normpath("/" + path.lstrip("/")).lower()
+        if not odd and (norm in PUBLIC_PATHS or norm.startswith("/_app/")):
+            return None
+        is_page = norm in ("/", "/index.html") or norm.endswith(".html")
+        if self.protect == "site":
+            return "page" if is_page else "api"
+        if norm == "/presenter.html" or (norm in ("/", "/index.html") and "presentation" in modes):
+            return "page"
+        return "api" if norm == "/api/reload" else None
+
+    # ── logging in ─────────────────────────────────────────────
+    def begin_attempt(self, client: str) -> float:
+        """Count this attempt before the slow hash (parallel guesses cannot exceed the limit).
+        Returns the seconds the address is still locked for (0 = go ahead)."""
+        limit, window = LIMITS["local" if client in LOCAL else "remote"]
+        now = time.monotonic()
+        tries = self._failures.setdefault(client, deque())
+        while tries and now - tries[0] > window:
+            tries.popleft()
+        if len(tries) >= limit:
+            return window - (now - tries[0])
+        tries.append(now)
+        return 0.0
+
+    def attempt_succeeded(self, client: str) -> None:
+        """A correct password takes back only its own attempt: earlier failures keep counting,
+        so logging in with one account cannot reset guesses against another."""
+        tries = self._failures.get(client)
+        if tries:
+            tries.pop()
+
+    def check_password(self, name: str, password: str) -> dict | None:
+        """Slow on purpose (PBKDF2): call it in a thread. Unknown names cost the same time."""
+        user = self.store.get(name)
+        if user is None:
+            self._dummy = self._dummy or hash_password(secrets.token_urlsafe(16))
+            verify_password(password, self._dummy)
+            return None
+        return user if verify_password(password, user["hash"]) else None
+
+    def ensure_first_user(self) -> tuple[str, str] | None:
+        """No account yet: create the owner like the hands-on does (password = token_urlsafe(24)).
+        Returns (name, password) so the caller can show it once; nothing is stored in clear."""
+        if not self.enabled or self.store.load() or self.store.error:  # never overwrite an unreadable file
+            return None
+        password = secrets.token_urlsafe(24)
+        self.store.set_password(self.default_name, password, display="", role="owner")
+        return self.default_name, password
+
+
+# ── CLI: python -m repogallery user … ──────────────────────────
+def _ask_password(stdin: bool) -> str:
+    import getpass
+    import sys
+
+    if stdin:  # bytes → UTF-8 (the console code page may be cp932; a PowerShell BOM is dropped)
+        return sys.stdin.buffer.readline().decode("utf-8-sig").rstrip("\r\n")
+    first = getpass.getpass("パスワード（8文字以上・表示されません）: ")
+    if first != getpass.getpass("もう一度: "):
+        raise SystemExit("パスワードが一致しませんでした")
+    return first
+
+
+def cli(settings: "Settings", args) -> None:
+    auth = AuthManager(settings)
+    store = auth.store
+    if args.action == "list":
+        users = store.load()
+        for u in users.values():
+            print(f"{u['name']:20} {u.get('role', 'owner'):6} {u.get('display') or ''}")
+        print(f"({len(users)} accounts in {store.path}; login {'on, protect=' + auth.protect if auth.enabled else 'off'})")
+        return
+    if args.action == "ensure":  # start.cmd: make sure the owner can log in before the show
+        if not auth.enabled or store.load():
+            return
+        if store.error:
+            print(f"!! {store.path} を読めません（{store.error}）。ログインできないので、ファイルを直してください。")
+            return
+        import getpass
+        import sys
+
+        if not sys.stdin.isatty():
+            return  # the server creates one and prints it once
+        print("ログインが有効ですが、アカウントがまだありません。作者アカウントを作ります。")
+        print("（パスワードを空のまま Enter すると、ハンズオンと同じ方法で安全なパスワードを生成します）")
+        for _ in range(3):
+            name = input(f"ユーザー名 [{auth.default_name}]: ").strip() or auth.default_name
+            password = getpass.getpass("パスワード（8文字以上・表示されません）: ")
+            if password and password != getpass.getpass("もう一度: "):
+                print("パスワードが一致しませんでした。もう一度どうぞ。")
+                continue
+            generated = not password
+            password = password or secrets.token_urlsafe(24)
+            try:
+                store.set_password(name, password, role="owner")
+            except ValueError as exc:
+                print(f"{exc}。もう一度どうぞ。")
+                continue
+            print(f"作成しました: {name}" + (f"\n  パスワード: {password}\n  （この画面にだけ表示されます。控えてください）" if generated else ""))
+            return
+        print("アカウントを作れませんでした。あとで: uv run python -m repogallery user add <名前>")
+        return
+    name = args.name
+    if args.action == "remove":
+        try:
+            print("removed" if store.remove(name) else f"no account named {name}")
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
+        return
+    if args.action == "passwd" and store.get(name) is None:
+        raise SystemExit(f"no account named {name} (use: user add {name})")
+    if args.action == "add" and store.get(name) is not None:
+        raise SystemExit(f"{name} already exists (use: user passwd {name})")
+    generated = bool(args.generate)
+    password = secrets.token_urlsafe(24) if generated else _ask_password(args.password_stdin)
+    try:
+        user = store.set_password(name, password, display=args.display,
+                                  role=("guest" if args.guest else "owner") if args.action == "add" else None)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"{args.action}: {user['name']} ({user['role']})")
+    if generated:
+        print(f"  パスワード: {password}\n  （この画面にだけ表示されます。控えてください）")
+    if not auth.enabled:
+        print("  note: auth.enabled is false in gallery.yaml — the login is not active yet")

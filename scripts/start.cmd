@@ -15,6 +15,7 @@ if %errorlevel%==0 (
   call npm run build || (popd & echo build failed & pause & exit /b 1)
   popd
 )
-start "" "http://127.0.0.1:8770/?mode=presentation"
-start "" "http://127.0.0.1:8770/presenter.html"
-uv run python -m repogallery serve
+rem login is on (gallery.yaml auth): create the owner account first if there is none yet
+uv run python -m repogallery user ensure
+rem the server opens the stage and the presenter console itself once it is listening
+uv run python -m repogallery serve --open

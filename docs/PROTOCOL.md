@@ -9,6 +9,9 @@ Backend default: `http://127.0.0.1:8770`. In dev, Vite (`:5173`) proxies `/api`,
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/health` | `{status:"ok", providers:{llm:bool, tts:bool, asr:bool}}` |
+| GET | `/api/me` | `{auth:{enabled, protect:'site'\|'owner'}, user:{name, display, role:'owner'\|'guest'}\|null, site:{title, subtitle}}` (always open) |
+| POST | `/api/login` | body `{username, password}` → `{ok, user}` + cookie `rg_session`; 401 wrong credentials (same answer for unknown users), 429 when locked (per address: 5 failures / 5 min, this machine 10 / 1 min; attempts count before hashing, a success does not reset them), 403 cross-site Origin |
+| POST | `/api/logout` | clears the cookie |
 | GET | `/api/gallery` | `GalleryPayload` (below) |
 | POST | `/api/reload` | reloads `gallery.yaml` + exhibit cards → `{ok:true}` |
 | GET | `/assets/*` | files from the repo's `assets/` (VRM, VRMA, demo videos) |
@@ -24,7 +27,18 @@ interface GalleryPayload {
     presentation: { mic: 'ptt' | 'off'; show: ShowSummary | null }
   }
   exhibits: ExhibitCard[]                     // gallery.yaml order, then data/added.json
-  live_add: { enabled: boolean; reserve: number }  // empty frames kept for live-added exhibits
+  live_add: { enabled: boolean; reserve: number; pending?: string | null }  // empty frames kept for live-added exhibits
+  auth: { enabled: boolean; protect: 'site' | 'owner' }
+  profile: ProfileInfo | null                  // the director (author): entrance staff panel (profile.yaml)
+}
+
+interface ProfileInfo {
+  id: 'profile'                               // also the focus / visit id of the panel's station
+  name: string; reading: string; role: string; tagline: string
+  emblem: string                              // drawn in the panel's circle when there is no photo
+  photo: string | null; greeting: string; skills: string[]
+  links: { label: string; url: string }[]
+  staff: { name: string; role: string; note: string }[]   // shown under the director (the guide)
 }
 
 interface ExhibitCard {
@@ -59,6 +73,20 @@ interface BeatInfo {
 }
 ```
 
+### Login (`gallery.yaml` → `auth`)
+
+The cookie `rg_session` is HMAC-signed `{u, sv, exp}` (HttpOnly, SameSite=Lax); `sv` changes with the
+password, so a password change signs the account out everywhere. Without a valid cookie:
+
+| `auth.protect` | pages (`/`, `*.html`) | other HTTP (`/api/*`, `/assets`, `/media`) | `/ws` |
+|---|---|---|---|
+| `site` | 303 → `/login.html?next=<path>` | 401 | refused (close 1008) |
+| `owner` | only `/?mode=presentation` and `/presenter.html` redirect | only `/api/reload` → 401 | open; presentation `hello` falls back to exhibition with `error {code:'login'}`, owner actions answer `error {code:'forbidden'}` |
+
+Always open: `/login.html`, `/_app/*`, `/api/login`, `/api/logout`, `/api/me`, `/api/health`.
+Owner actions (presentation mode, `exhibit.add` / `exhibit.reset`, `/api/reload`) need an account with
+role `owner`; with login disabled they fall back to "this machine only" (loopback + local Origin).
+
 ## WebSocket `/ws`
 
 Text frames are JSON objects with a `type`. Binary frames are audio.
@@ -69,7 +97,7 @@ Text frames are JSON objects with a `type`. Binary frames are audio.
 |---|---|---|
 | `hello` | `mode: 'exhibition'\|'presentation'`, `lang?` | first message; server answers `ready` (+ `show.state` in presentation) |
 | `greet` | — | guide greets the visitor at the entrance |
-| `visit` | `exhibit_id` | visitor picked an exhibit: server sends `ui.command focus` at once, then the guide introduces it |
+| `visit` | `exhibit_id` | visitor picked an exhibit (or `profile`, the staff panel): server sends `ui.command focus` at once, then the guide introduces it |
 | `text` | `text` | typed question / line |
 | *(binary)* | WAV bytes | one utterance, may be split over several frames |
 | `audio.end` | — | commits the buffered WAV → ASR → turn (`transcript.user` is echoed) |
@@ -91,7 +119,7 @@ of the interrupted turn that is still in flight never plays.
 
 | type | fields | meaning |
 |---|---|---|
-| `ready` | `mode`, `guide_name` | session ready |
+| `ready` | `mode`, `guide_name`, `user` | session ready (`user` = signed-in account or null; `mode` is `exhibition` if presentation was refused) |
 | `status` | `state: 'idle'\|'thinking'\|'speaking'` | guide state |
 | `transcript.user` | `text` | ASR result of the last utterance |
 | `message.delta` | `text` | raw LLM text delta (may contain `[tags]`; strip for display) |
