@@ -88,5 +88,6 @@ export function mockGallery(): GalleryPayload {
       },
     },
     exhibits,
+    presence: { enabled: true, names: true, on_stage: true },
   }
 }

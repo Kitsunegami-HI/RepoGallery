@@ -5,6 +5,7 @@ import type { AvatarHandle } from '../contracts'
 import type { ExhibitCard, GalleryPayload } from '../types'
 import { Sparkles, contactShadow } from './fx'
 import { createExhibits, type Exhibits } from './exhibits'
+import { Ghosts } from './ghosts'
 import { createHall, type Hall } from './hall'
 import { computeLayout, HALL, isReserved, type Layout, renameSlot, RESERVED_PREFIX, type Station } from './layout'
 import { createProfilePanel, PROFILE_ID, profileStation, type ProfilePanel } from './profile'
@@ -23,6 +24,8 @@ export class Stage {
   readonly camera: THREE.PerspectiveCamera
   readonly rig: CameraRig
   readonly layout: Layout
+  /** Other visitors in the hall (translucent figures). */
+  readonly ghosts: Ghosts
   private hall: Hall
   private exhibits: Exhibits
   private profile: ProfilePanel | null = null
@@ -63,6 +66,8 @@ export class Stage {
     }
     this.scene.add(this.sparkles.group, this.shadow)
     this.shadow.visible = false
+    this.ghosts = new Ghosts(id => this.station(id), { onAppear: at => this.sparkles.emit(at, 1.8, 0.45) })
+    this.scene.add(this.ghosts.group)
 
     // Soft light that follows the camera so the guide's face is lit at every station.
     this.faceLight = new THREE.DirectionalLight(new THREE.Color('#fff4ea'), 0.85)
@@ -131,6 +136,7 @@ export class Stage {
     if (this._focus === reserved) this._focus = card.id
     this.exhibits.fill(slot, card)
     this.burstAt(card.id)
+    this.ghosts.relocate(card.id)
     return true
   }
 
@@ -186,6 +192,7 @@ export class Stage {
     this.exhibits.update(dt, this.time)
     this.profile?.update(dt, this.time, this._focus, this.hoverId)
     this.sparkles.update(dt)
+    this.ghosts.update(dt, this.time, this.camera)
 
     if (this.opts.interactive && this.pointerActive && !this.rig.moving) {
       this.raycaster.setFromCamera(this.pointerNdc, this.camera)

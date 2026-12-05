@@ -76,6 +76,14 @@ uv run python -m repogallery user list                                # 谁是 a
 
 还没有账号时：`start.cmd` 会先让你创建；直接起服务器则像 ハンズオン 一样用 `secrets.token_urlsafe(24)` 生成密码，只在服务器窗口显示一次。
 
+## 邀请函和来馆者
+
+**邀请函**：展示模式一进来是一封写着访客名字（账号的显示名）的信封。点封蜡 → 封蜡裂开、封口翻开、卡片抽出来展开；卡上是展览名、来馆日、出品作品、案内人和館長，左边的画是用「墨流し」（日本传统的流墨染）算法**按访客名字生成**的，每人一张、同一个人每次都一样（`Ed. 1/1`）。点「入館する」进入展厅（这一下同时解锁声音）。同一个标签页第二次进来直接显示卡片；系统设置了「减少动态效果」时也一样。`modes.exhibition.invitation: false` 换回普通入场画面。
+
+**来馆者**：展示模式的其他访客在展厅里是一个半透明人形，头上是显示名，站在他正在看的展品前（同一个展品前的人站在画面边上，不挡作品和琴葉），换展品时沿着圆厅走过去；正在和琴葉说话的人脚下有一圈光。右上角显示「在館 N 名」，邀请函上也会显示「ただいま N 名が来館中」。
+发表模式的舞台也会显示来馆者和人数（`presence.on_stage`）：观众用手机登录进来，就会出现在投影里；舞台本身不会出现、也不算人数。
+只同步「在哪个展品前 / 是否在说话」，名字由服务器按登录账号填，页面改不了。设置在 `gallery.yaml` 的 `presence`。
+
 ## 館長介绍（スタッフ紹介）
 
 作者本人不做成展品，而是按美术馆的惯例做成入口背后墙前的一块「スタッフ紹介」展板：上面是館長（你），下面是案内係・琴葉。
@@ -148,6 +156,7 @@ uv run python -m repogallery user list                                # 谁是 a
 - `providers.llm / ingest_llm / live_llm / tts / asr`：任何 OpenAI 兼容 LLM；FishAudio TTS/ASR。密钥用 `api_key_env` 指向 `.env` 里的变量。`live_llm` 沿用 `ingest_llm`，`ingest_llm` 沿用 `llm`，只写要改的字段。
 - `profiles.<名字>`：一组叠加在其余设置上的覆盖值，环境变量或 `.env` 里写 `REPOGALLERY_PROFILE=<名字>` 时生效（写错名字会直接报错）。现在有 `gemini`：把三个 LLM 换成 Gemini，并去掉 DeepSeek 专用的 thinking 参数。本机想试 Gemini 就在 `.env` 加一行 `REPOGALLERY_PROFILE=gemini`。
 - `live_add`：现场添加（开关、预留空画框数、超时）。`guide.code_reading`：读代码总开关。
+- `presence`：来馆者（开关、显示名字、舞台上是否显示、连接上限）。`modes.exhibition.invitation`：入场邀请函。
 - `guide`：名字、人设文件、语音规则、VRM 路径（`assets/private/` 不进 git）、待机动画、允许驱动的表情白名单。
 - `exhibits`：仓库列表。作者也可以在作品仓库根目录放 `.repogallery.yml`（同样的字段），`gallery.yaml` 优先：
 

@@ -3,6 +3,7 @@
 import type { CodeSearch, CodeShow, ExhibitCard, GalleryPayload, Mode, ProfileInfo, UiCommand, UserInfo } from '../types'
 import { CodePanel } from './code'
 import { formatStars, h, stripTags } from './dom'
+import { Invitation } from './invitation'
 
 export type StatusView = 'idle' | 'thinking' | 'speaking' | 'disconnected'
 
@@ -18,6 +19,11 @@ export interface OverlayCallbacks {
 }
 
 type DemoOpen = Extract<UiCommand, { action: 'demo.open' }>
+
+export interface OverlayOptions {
+  /** Exhibition entry: an invitation addressed to this visitor (null = no name) instead of the plain splash. */
+  invitation?: { guest: string | null } | null
+}
 
 const STATUS_LABEL: Record<StatusView, string> = {
   idle: '待機中',
@@ -38,10 +44,12 @@ export class Overlay {
   private progressBar!: HTMLElement
   private progressLabel!: HTMLElement
   private enterBtn!: HTMLButtonElement
+  private invitation: Invitation | null = null
 
   // hud
   private statusEl!: HTMLElement
   private userEl!: HTMLElement
+  private visitorsEl!: HTMLElement
   private statusLabel!: HTMLElement
   private subWrap!: HTMLElement
   private subName!: HTMLElement
@@ -76,7 +84,7 @@ export class Overlay {
   private demoTitle!: HTMLElement
   private demoId: string | null = null
 
-  constructor(parent: HTMLElement, gallery: GalleryPayload, mode: Mode, cb: OverlayCallbacks) {
+  constructor(parent: HTMLElement, gallery: GalleryPayload, mode: Mode, cb: OverlayCallbacks, opts: OverlayOptions = {}) {
     this.g = gallery
     this.mode = mode
     this.cb = cb
@@ -93,7 +101,8 @@ export class Overlay {
       this.buildChat()
     }
     this.buildDemo()
-    this.buildSplash()
+    if (opts.invitation) this.buildInvitation(opts.invitation.guest)
+    else this.buildSplash()
   }
 
   // ── splash ─────────────────────────────────────────────────────
@@ -125,11 +134,24 @@ export class Overlay {
     this.root.appendChild(this.splash)
   }
 
+  private buildInvitation(guest: string | null): void {
+    const inv = new Invitation(this.g, guest, async () => {
+      try { await this.cb.onEnter() }
+      finally { this.hideSplash() }
+    })
+    this.invitation = inv
+    this.splash = inv.el
+    this.root.appendChild(inv.el)
+    inv.mount()
+  }
+
   setProgress(ratio: number): void {
+    if (this.invitation) return this.invitation.setProgress(ratio)
     this.progressBar.style.transform = `scaleX(${Math.max(0.02, Math.min(1, ratio))})`
   }
 
   splashReady(note?: string): void {
+    if (this.invitation) return this.invitation.ready(note)
     this.setProgress(1)
     this.progressLabel.textContent = note ?? `${this.g.guide.name} の準備ができました`
     this.enterBtn.disabled = false
@@ -137,9 +159,10 @@ export class Overlay {
   }
 
   hideSplash(): void {
+    this.root.classList.add('entered')
+    if (this.invitation) return this.invitation.hide()
     this.splash.classList.add('hidden')
     window.setTimeout(() => this.splash.remove(), 1200)
-    this.root.classList.add('entered')
   }
 
   // ── hud ───────────────────────────────────────────────────────
@@ -148,7 +171,8 @@ export class Overlay {
     this.statusEl = h('div', { class: 'status s-disconnected' }, h('span', { class: 'status-dot' }), this.statusLabel)
     const brand = h('div', { class: 'brand' }, h('span', { class: 'brand-mark', text: '✦' }), h('span', { text: this.g.site.title }))
     this.userEl = h('div', { class: 'user-chip' })
-    this.root.appendChild(h('div', { class: 'topbar' }, brand, h('div', { class: 'topbar-right' }, this.userEl, this.statusEl)))
+    this.visitorsEl = h('div', { class: 'visitors-chip', title: 'いま館内にいる来館者' })
+    this.root.appendChild(h('div', { class: 'topbar' }, brand, h('div', { class: 'topbar-right' }, this.visitorsEl, this.userEl, this.statusEl)))
 
     this.subName = h('div', { class: 'sub-name', text: this.guideName })
     this.subText = h('div', { class: 'sub-text' })
@@ -177,6 +201,13 @@ export class Overlay {
     if (user?.role === 'owner') this.userEl.appendChild(h('a', { class: 'user-login', href: '/?mode=presentation' }, '発表モードへ'))
     if (user) this.userEl.appendChild(h('button', { class: 'user-logout', onclick: () => this.cb.onLogout() }, 'ログアウト'))
     this.userEl.classList.add('visible')
+  }
+
+  /** Visitors in the hall now (yourself included once you have entered); 0 hides the chip. */
+  setVisitors(n: number): void {
+    this.invitation?.setVisitors(n)
+    this.visitorsEl.replaceChildren(h('span', { class: 'visitors-dot' }), h('span', { text: `在館 ${n} 名` }))
+    this.visitorsEl.classList.toggle('visible', n > 0)
   }
 
   setGuideName(name: string): void {

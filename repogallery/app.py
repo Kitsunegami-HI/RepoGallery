@@ -22,6 +22,7 @@ from .exhibits import Exhibit, Gallery
 from .live import LiveAdder
 from .profile import Profile
 from .providers import build_asr, build_llm, build_tts
+from .presence import Presence
 from .relay import ShowRelay
 from .session import GuideSession
 from .show import Show, load_show
@@ -61,6 +62,7 @@ class AppState:
         self._show: Show | None = None
         self._show_mtime = 0.0
         self._last_warm = 0.0
+        self.presence = Presence()  # visitors in the hall (kept across reloads, like the sessions)
         self._build()
         self.live = LiveAdder(self)
         # presenter console <-> stage on other devices (kept across reloads, like the sessions)
@@ -76,6 +78,7 @@ class AppState:
         self.code = CodeLibrary(s)
         self.auth = AuthManager(s)
         self.profile = Profile(s)
+        self.presence.configure(s.section("presence"))
 
     def owner(self, user: dict | None, client_host: str | None, origin: str | None) -> bool:
         """May this connection use the owner's tools (presentation, live add, reload)?
@@ -139,7 +142,8 @@ class AppState:
                       "idle_animation_url": guide.get("idle_animation") or None,
                       "expressions": list(guide.get("expressions") or ["happy", "neutral"])},
             "modes": {
-                "exhibition": {"mic": exh.get("mic", "ptt"), "greet_on_enter": bool(exh.get("greet_on_enter", True))},
+                "exhibition": {"mic": exh.get("mic", "ptt"), "greet_on_enter": bool(exh.get("greet_on_enter", True)),
+                               "invitation": bool(exh.get("invitation", True))},
                 "presentation": {"mic": pres.get("mic", "ptt"), "show": show.summary() if show else None},
             },
             "exhibits": [self.public_card(e) for e in self.gallery.items],
@@ -147,6 +151,7 @@ class AppState:
                          "pending": self.live.job.id if self.live.job and self.live.job.running else None},
             "auth": {"enabled": self.auth.enabled, "protect": self.auth.protect},
             "profile": self.profile.public(),
+            "presence": self.presence.public(),
         }
 
 
@@ -316,6 +321,24 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
             return
         await ws.accept()
         await state.relay.run(ws, f"{user['name'] if user else 'local'}@{client}")
+
+    @app.websocket("/ws/presence")
+    async def presence(ws: WebSocket) -> None:
+        """Visitors see each other in the hall (PROTOCOL.md). Same login rule as /ws; the name
+        shown to the others is the account's display name, never something the page sends."""
+        origin = ws.headers.get("origin")
+        user = state.auth.user_from(ws.cookies)
+        if not origin_allowed(origin, ws.headers.get("host")) or not state.presence.enabled                 or (state.auth.enabled and state.auth.protect == "site" and user is None):
+            await ws.close(code=1008)
+            return
+        if state.presence.full:
+            log.warning("presence: %d connections, refusing more (presence.max_connections)", len(state.presence.visitors))
+            await ws.close(code=1013)
+            return
+        await ws.accept()
+        name = (user.get("display") or user["name"]) if user else "ゲスト"
+        host = state.auth.enabled and user is not None and user["role"] == "owner"
+        await state.presence.run(ws, str(name), host)
 
     s = state.settings
     for url, directory in (("/assets", s.assets_dir), ("/media", s.media_dir)):

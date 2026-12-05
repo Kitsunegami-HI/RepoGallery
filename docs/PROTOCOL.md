@@ -23,13 +23,14 @@ interface GalleryPayload {
   guide: { name: string; vrm_url: string; idle_animation_url: string | null;
            expressions: string[] }            // whitelist of VRM presets
   modes: {
-    exhibition: { mic: 'ptt' | 'off'; greet_on_enter: boolean }
+    exhibition: { mic: 'ptt' | 'off'; greet_on_enter: boolean; invitation: boolean }
     presentation: { mic: 'ptt' | 'off'; show: ShowSummary | null }
   }
   exhibits: ExhibitCard[]                     // gallery.yaml order, then data/added.json
   live_add: { enabled: boolean; reserve: number; pending?: string | null }  // empty frames kept for live-added exhibits
   auth: { enabled: boolean; protect: 'site' | 'owner' }
   profile: ProfileInfo | null                  // the director (author): entrance staff panel (profile.yaml)
+  presence: { enabled: boolean; names: boolean; on_stage: boolean }  // visitors see each other (/ws/presence)
 }
 
 interface ProfileInfo {
@@ -225,3 +226,33 @@ relay inside one browser).
 - console → stage: `{kind:'hello'}` (every 2 s, and when the relay connects): the stage answers with its state
 - stage → stage: `{kind:'claim', id, at}` when a stage window starts obeying (and again when its relay
   reconnects): the window with the newest `at` keeps obeying, older ones stop.
+
+## WebSocket `/ws/presence` (visitors see each other)
+
+Optional decoration: every exhibition page appears in the hall as a translucent figure at the station
+it is looking at. Same login rule as `/ws` (with `protect: site` a signed-in account), same-site
+Origin; refused with 1008 when `presence.enabled` is off, 1013 when `presence.max_connections` are open
+(the page retries with a growing delay, up to 30 s).
+
+A connection is **invisible** until it first sends `at`: the presentation stage and the invitation
+screen only watch (and count). Only changes travel.
+
+Client → server (at most 40 messages per 10 s; others ignored):
+
+- `{type:'at', at: string|null}` — the station this page looks at: an exhibit id, `"profile"`, or
+  `null` for the entrance (`[A-Za-z0-9_.:-]{1,64}`). The first one makes the page visible.
+- `{type:'busy', on: boolean}` — its guide is thinking / speaking / listening (ignored while invisible;
+  the page sends `false` only after 1.5 s of quiet).
+
+Server → client:
+
+```ts
+interface VisitorInfo { id: string; no: number; name: string; host: boolean; at: string | null; busy: boolean }
+```
+
+- `{type:'hello', you, peers: VisitorInfo[]}` — on connect: everyone visible (not you).
+- `{type:'join', ...VisitorInfo}` / `{type:'move', id, at}` / `{type:'busy', id, on}` / `{type:'leave', id}`.
+
+`name` is the account's display name (`"ゲスト"` without a login; `""` when `presence.show_names` is
+off); `host` = the admin's account. Neither comes from the page.
+

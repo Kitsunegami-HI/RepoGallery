@@ -414,6 +414,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
   backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
 }
 .user-chip.visible { display: inline-flex; }
+.visitors-chip {
+  display: none; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0.04em;
+  background: var(--glass); border: 1px solid var(--glass-edge); box-shadow: var(--shadow);
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+.visitors-chip.visible { display: inline-flex; }
+.visitors-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lav); box-shadow: 0 0 8px var(--lav); }
+.mode-presentation .visitors-chip { font-size: 16px; }
 .user-login, .user-logout { border: none; background: none; padding: 0; font: inherit; font-weight: 700; color: #7a5ab8; text-decoration: none; cursor: pointer; }
 .user-logout:hover, .user-login:hover { text-decoration: underline; }
 

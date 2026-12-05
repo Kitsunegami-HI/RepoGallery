@@ -9,7 +9,7 @@ export interface GalleryPayload {
     expressions: string[]
   }
   modes: {
-    exhibition: { mic: 'ptt' | 'off', greet_on_enter: boolean }
+    exhibition: { mic: 'ptt' | 'off', greet_on_enter: boolean, invitation?: boolean }
     presentation: { mic: 'ptt' | 'off', show: ShowSummary | null }
   }
   exhibits: ExhibitCard[]
@@ -18,7 +18,30 @@ export interface GalleryPayload {
   auth?: { enabled: boolean, protect: 'site' | 'owner' }
   /** The director (the author): entrance staff panel + info card (profile.yaml). */
   profile?: ProfileInfo | null
+  /** Visitors see each other in the hall (/ws/presence). */
+  presence?: { enabled: boolean, names: boolean, on_stage: boolean }
 }
+
+/** Another visitor in the hall (/ws/presence). `at` = the station they look at (null = entrance). */
+export interface VisitorInfo {
+  id: string
+  /** Order of arrival since the server started. */
+  no: number
+  /** Display name of their account ('' when names are hidden). */
+  name: string
+  /** The gallery's admin (presenter). */
+  host: boolean
+  at: string | null
+  /** Talking with their guide right now. */
+  busy: boolean
+}
+
+export type PresenceMessage
+  = | { type: 'hello', you: string, peers: VisitorInfo[] }
+    | ({ type: 'join' } & VisitorInfo)
+    | { type: 'move', id: string, at: string | null }
+    | { type: 'busy', id: string, on: boolean }
+    | { type: 'leave', id: string }
 
 export interface ProfileInfo {
   id: 'profile'

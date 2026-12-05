@@ -7,6 +7,7 @@ import { createRecorder } from './audio/recorder'
 import type { AudioEngine, AvatarHandle, EmotionName, Recorder } from './contracts'
 import { LiveExhibits } from './live'
 import { createMockServer } from './net/mock'
+import { mockVisitors, type PresenceHandlers, PresenceLink, type PresenceSource } from './net/presence'
 import { Session } from './net/session'
 import { PresentationController } from './presentation/controller'
 import { Stage } from './scene/stage'
@@ -76,6 +77,9 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
   let serverStatus: GuideStatus = 'idle'
   let statusView: StatusView | null = null
 
+  // other visitors (gallery.yaml presence): the exhibition shows itself in the hall; the stage only watches
+  let presence: PresenceSource | null = null
+
   const micMode = mode === 'presentation' ? gallery.modes.presentation.mic : gallery.modes.exhibition.mic
   let recorder: Recorder | null = null
   if (micMode !== 'off') {
@@ -88,6 +92,7 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     interactive: mode === 'exhibition',
     onExhibitClick: id => visit(id),
     onFocus: (id) => {
+      if (entered && mode === 'exhibition') presence?.setStation(id)
       overlay.hideCode()
       if (id === 'profile' && gallery.profile) overlay.showProfile(gallery.profile)
       else overlay.showInfo(cardOf(id))
@@ -95,6 +100,7 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     },
   })
   if (mode === 'presentation') stage.rig.driftScale = 0.5
+  const visitorsHere = () => stage.ghosts.count + (entered && mode === 'exhibition' && presence ? 1 : 0)
   // dev-only debug handle (inspect from the console: __rg.stage, __rg.avatar)
   if (import.meta.env.DEV)
     (window as unknown as { __rg: unknown }).__rg = { stage, get avatar() { return avatar } }
@@ -120,6 +126,11 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     onPttStart: () => void pttStart(),
     onPttEnd: () => void pttEnd(),
     onLogout: () => void logout(),
+  }, {
+    // the exhibition opens with an invitation addressed to the signed-in visitor
+    invitation: mode === 'exhibition' && gallery.modes.exhibition.invitation !== false
+      ? { guest: me?.user ? (me.user.display || me.user.name) : null }
+      : null,
   })
   // who is signed in (exhibition topbar; the projected stage stays clean)
   if (mode === 'exhibition' && me?.auth.enabled) overlay.setUser(me.user, me.auth.protect)
@@ -201,6 +212,21 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     },
   })
   const live = new LiveExhibits(gallery, stage, overlay, s => controller?.setLive(s))
+
+  const pres = gallery.presence
+  if (pres?.enabled && (mode === 'exhibition' || pres.on_stage)) {
+    const count = () => overlay.setVisitors(visitorsHere())
+    const handlers: PresenceHandlers = {
+      onReset: (peers) => { stage.ghosts.reset(peers); count() },
+      onJoin: (p) => { stage.ghosts.join(p); count() },
+      onMove: (id, at) => stage.ghosts.move(id, at),
+      onBusy: (id, on) => stage.ghosts.busy(id, on),
+      onLeave: (id) => { stage.ghosts.leave(id); count() },
+    }
+    presence = mock
+      ? mockVisitors(handlers, () => [null, ...stage.layout.slots.map(s => s.id).filter(id => !id.startsWith('__')), ...(gallery.profile ? ['profile'] : [])])
+      : new PresenceLink(handlers)
+  }
 
   const controller = mode === 'presentation'
     ? new PresentationController({
@@ -292,7 +318,8 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     if (mode === 'presentation') recorder?.prepare().catch(e => console.warn('[mic] prepare', e))
     entered = true
     session.connect()
-    stage.enter()
+    stage.enter() // → onFocus(null): this visitor appears at the entrance
+    overlay.setVisitors(visitorsHere())
     controller?.enable()
   }
 
@@ -328,6 +355,7 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
       controller?.setStatus(view === 'disconnected' ? 'idle' : view)
     }
     if (recorder?.recording) overlay.setLevel(recorder.level())
+    if (entered) presence?.setBusy(view === 'speaking' || view === 'thinking' || !!recorder?.recording)
 
     stage.render()
   })

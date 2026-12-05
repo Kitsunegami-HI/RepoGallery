@@ -55,7 +55,7 @@ class ShowRelay:
         """Serve one accepted socket until it closes."""
         queue: asyncio.Queue[str] = asyncio.Queue(QUEUE)
         self.peers[ws] = queue
-        sender = asyncio.create_task(self._send_loop(ws, queue))
+        sender = asyncio.create_task(send_loop(ws, queue))
         stamps: deque[float] = deque()
         log.info("show relay: %s joined (%d connected)", who, len(self.peers))
         try:
@@ -77,7 +77,7 @@ class ShowRelay:
                     continue
                 for peer, q in list(self.peers.items()):
                     if peer is not ws:
-                        _offer(q, msg)
+                        offer(q, msg)
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
@@ -87,20 +87,22 @@ class ShowRelay:
                 await sender
             log.info("show relay: %s left (%d connected)", who, len(self.peers))
 
-    @staticmethod
-    async def _send_loop(ws: WebSocket, queue: asyncio.Queue[str]) -> None:
-        try:
-            while True:
-                text = await queue.get()
-                await asyncio.wait_for(ws.send_text(text), SEND_TIMEOUT)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 — stuck or gone: close it, its receive loop then cleans up
-            with contextlib.suppress(Exception):
-                await ws.close(code=1011)
+
+async def send_loop(ws: WebSocket, queue: asyncio.Queue[str]) -> None:
+    """Send queued messages one by one (a slow peer never blocks the others)."""
+    try:
+        while True:
+            text = await queue.get()
+            await asyncio.wait_for(ws.send_text(text), SEND_TIMEOUT)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 — stuck or gone: close it, its receive loop then cleans up
+        with contextlib.suppress(Exception):
+            await ws.close(code=1011)
 
 
-def _offer(queue: asyncio.Queue[str], msg: str) -> None:
+def offer(queue: asyncio.Queue[str], msg: str) -> None:
+    """Queue a message; when the peer is far behind, drop its oldest one."""
     if queue.full():
         with contextlib.suppress(asyncio.QueueEmpty):
             queue.get_nowait()

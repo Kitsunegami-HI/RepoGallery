@@ -106,11 +106,20 @@ live_add:
         emphasize: [この美術館そのものが作品であること, 返事の速さ（文ごとに音声合成して先に話し始める）, 技術的な質問には自分のソースコードを読んで答えられること]
         audience: エンジニアと採用担当
 
+# ── 来馆者（访客能看到彼此）──────────────────────────────────────
+# 展示模式的每位访客在展厅里显示成一个半透明人形，站在他正在看的展品前；只同步「在哪个展品前 / 是否正在和琴葉说话」，流量很小。
+presence:
+  enabled: true
+  show_names: true                 # 人形头上显示账号的显示名（user add --display 设的名字）
+  on_stage: true                   # 发表模式的舞台也显示来馆者和人数（观众用手机登录就会出现在投影上）；舞台自己不算来馆者
+  max_connections: 150             # 同时连接上限；超过的页面只是看不到别人，导览照常
+
 modes:
   exhibition:                      # 展示模式：观众自由逛
     prompt_file: prompts/exhibition.ja.md
     mic: ptt                       # ptt=按住/切换说话 | off
     greet_on_enter: true
+    invitation: true               # 入场先拆一封邀请函（卡面的墨流し图案按账号名生成，每人一张）；false = 普通入场画面
   presentation:                    # 发表模式：按剧本走，台词当场由 AI 生成
     prompt_file: prompts/presentation.ja.md
     show_file: shows/sapporo-it-camp.yaml
