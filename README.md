@@ -6,6 +6,8 @@
 被问到技术细节时，她会去翻这个仓库的源码再回答（读的代码同时显示在画面上）；发表时还可以当场加一个仓库，看着它变成展品。
 作品集本身也是一件作品。
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Kitsunegami-HI/RepoGallery/blob/main/colab/RepoGallery.ipynb)（部署到 Colab，公网访问，手机当控制台：见[在 Colab 上运行](#在-colab-上运行公网地址--手机当控制台)）
+
 - **Python 后端**（`repogallery/`）：读 GitHub → LLM 写展品卡；导览对话（LLM 流式 → 逐句 TTS）；ASR；发表模式的进行表；demo 启动。
 - **Web 前端**（`web/`）：three.js 圆形展厅 + three-vrm 角色（口型、眨眼、视线、表情）+ 字幕 + 发表者控制台。
 
@@ -18,7 +20,7 @@ copy .env.example .env      # 填 DEEPSEEK_API_KEY / FISH_AUDIO_API_KEY / GITHUB
 uv sync
 cd web; npm install; cd ..
 # 3. 把 gallery.yaml 里的仓库生成展品卡（data/exhibits/*.json，封面存到 data/media/，源码缓存到 data/code/）
-uv run python -m repogallery ingest          # 仓库没变会跳过；-f 强制重写；--no-code 不缓存源码
+uv run python -m repogallery ingest          # 仓库没变会跳过；-f 强制重写；--no-code 不缓存源码；--code-only 只补源码缓存、不动展品卡
 # 4. 登录账号（用户名 + 密码；密码只存哈希）。不建的话 start.cmd 第一次会问你
 uv run python -m repogallery user add <名字>
 # 5. 一键启动（前端源码有改动时会先重新构建；服务器起来后自动打开舞台页和控制台）
@@ -38,6 +40,7 @@ scripts\start.cmd
 | 画面 | 聊天栏、导航条、信息卡 | 干净舞台、大字幕、信息卡 |
 
 发表者控制台：`/presenter.html`（同一个浏览器的另一个窗口，放笔记本屏幕；投影放主画面）。
+也可以放在手机上：不在同一个浏览器时，控制台和舞台经服务器中继连接（作者账号登录），见[在 Colab 上运行](#在-colab-上运行公网地址--手机当控制台)。
 
 | 键 | 作用 |
 |---|---|
@@ -54,7 +57,7 @@ scripts\start.cmd
 在它的基础上做了这些（不因为是必做项就降低要求）：
 
 - 密码只以 PBKDF2-SHA256 加盐哈希保存在 `data/users.json`（不进 git）；登录状态是 HMAC 签名的 HttpOnly / SameSite=Lax Cookie。
-- 输错次数在算哈希前就计入，并发猜密码也绕不过；用别的账号登录成功不会清零。其他机器 5 分钟内错 5 次锁 5 分钟；本机（舞台笔记本）放宽为 10 次、锁 1 分钟，免得现场手滑锁死。用户名不存在和密码错误的回应完全一样。
+- 输错次数在算哈希前就计入，并发猜密码也绕不过；用别的账号登录成功不会清零。其他机器 5 分钟内错 5 次锁 5 分钟（IPv6 按 /64 计）；本机（舞台笔记本）放宽为 10 次、锁 1 分钟，免得现场手滑锁死。用户名不存在和密码错误的回应完全一样。两个密码校验都在进行时，新的登录请求直接被请稍后再试，不排队。
 - 改密码（`user passwd`）、删号后同名重建，都会让这个账号之前的登录全部失效；舞台页如果因此掉线，会自动回到登录页。
 - `data/users.json` 读不了（比如被手改坏了）时，程序绝不会覆盖它，只会拒绝登录并提示你去修。
 - 账号分「作者」和「ゲスト」：只有作者能进发表模式、控制台、现场添加/重置。
@@ -111,7 +114,30 @@ uv run python -m repogallery user list
 - 加进来的仓库记在 `data/added.json`，不会写进 gallery.yaml，也永远不能运行 `command` 型 demo。
 - `live_add.presets` 可以预先给「要现场添加的仓库」写设置（别名、介绍方向、`code: true`）。发表时添加的 `Kitsunegami-HI/RepoGallery`（这个作品集自己）的别名、介绍方向和 `code: true` 就写在这里：它是公开仓库，本来就能读源码，写上 `code: true` 是为了改回私有时也照样能读。
 - 私有仓库也能添加：README 里的图片改走 GitHub API 下载（token 只发给 api.github.com），源码同样经 API 取得。
-- 只接受本机浏览器发来的添加/重置请求；**部署到公网时把 `live_add.enabled` 改成 false**。
+- 开着登录时，只有作者账号能添加/重置；不开登录时只接受本机浏览器。**不开登录又要公开到网上时，把 `live_add.enabled` 改成 false**（Colab 和 `tunnel.cmd` 在没开登录时根本不会公开）。
+
+## 在 Colab 上运行（公网地址 + 手机当控制台）
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Kitsunegami-HI/RepoGallery/blob/main/colab/RepoGallery.ipynb)
+
+`colab/RepoGallery.ipynb` 把整个展厅部署到 Colab 运行时上，用 Cloudflare 临时隧道给它一个公网 https 地址（免费，不用注册）。接投影的电脑打开舞台页，手机打开发表者控制台，两边都用作者账号登录。
+
+1. 在 Colab 左侧栏的钥匙图标（Secrets）里添加 `DEEPSEEK_API_KEY`、`FISH_AUDIO_API_KEY`、`GITHUB_TOKEN`、`RG_PASSWORD`（作者账号的密码，**至少 12 个字符**：网址公开、用户名也写在公开的 gallery.yaml 里，密码是唯一的钥匙；推荐在手机上好输入的长短语），并打开「笔记本访问权限」。Colab 的出口 IP 是共用的，`GITHUB_TOKEN` 不填很容易撞上 GitHub 的限流。
+2. 把 `Kotoba.vrm` 放到云端硬盘的 `MyDrive/RepoGallery/`，或者运行 ① 时按提示上传（只放在这台运行时上）。
+3. 依次运行 ①（克隆、装依赖、构建、写密钥、建账号，首次约 3–5 分钟）和 ②（启动，显示网址和手机用的二维码）。发表期间让 ③ 一直运行：它显示服务器日志，也让运行时不被判定为闲置。
+
+逻辑都在 `scripts/colab_launch.py`，在普通 Linux 上也能用（密钥改从环境变量读）。几点说明：
+
+- Colab 上没有 `data/code`（不进 git），① 会用 `ingest --code-only` 补上源码缓存，展品卡保持仓库里的版本不变。
+- 公开前会检查：正在运行的服务器开着登录、有作者账号，否则拒绝开隧道。隧道后面服务器看到的是访客的真实 IP，Cookie 带 Secure。
+- 连错锁定按 IP 计（IPv6 按 /64）：5 分钟内错 5 次锁 5 分钟。本机的宽松规则（10 次 / 1 分钟）在隧道后面不适用，笔记本和手机若在同一网络也共用一个计数。两台设备请在发表前就登录好（登录保持 12 小时）。
+- **Colab 免费版禁止「绕开笔记本界面、主要通过网页 UI 使用」**，运行时可能被直接终止；付费方案在计算单元余额为正时不受这条限制。
+- 运行时多在海外机房，琴葉开口会比本机慢零点几秒；临时隧道也没有可用性保证。正式发表前完整排练一遍，并准备好本机 `start.cmd` 作为后备。
+- Cloudflare 偶尔会暂时拒绝新建临时隧道（429，Colab 的出口 IP 是共用的，更容易碰到）：脚本会按 10 秒、30 秒、60 秒自动重试。所以发表前就把 ② 跑好、两台设备登录好，发表时不要临时重跑 ②（地址也会变）。
+
+**只想让手机当控制台、后端留在本机**：先运行 `scripts\start.cmd`，再运行 `scripts\tunnel.cmd`（第一次需要 `winget install --id Cloudflare.cloudflared`），用手机扫终端里的二维码。舞台仍然直连本机，没有额外延迟。它问的是正在运行的服务器：改了 gallery.yaml 的登录设置要先重启服务器。
+
+控制台和舞台不在同一个浏览器时，经服务器中继（`/ws/show`，只限作者账号）通信；在同一个浏览器里仍走 BroadcastChannel，两条路都收到的同一条消息只处理一次。手机上的控制台会保持屏幕常亮。
 
 ## 配置（全部在 `gallery.yaml`）
 

@@ -2,9 +2,9 @@
 
     exhibit.pending → exhibit.progress (meta / media / text / code) → exhibit.added | exhibit.failed
 
-Owner-only: the request must come over a WebSocket from this machine and
-`live_add.enabled` must be on (turn it off for public deployments). Added repos are
-remembered in data/added.json; they can never run command demos (only gallery.yaml can).
+Owner-only: with login on, a signed-in owner account; with login off, a WebSocket from this
+machine. `live_add.enabled` must be on (turn it off if the gallery is public without login).
+Added repos are remembered in data/added.json; they can never run command demos (only gallery.yaml can).
 """
 
 from __future__ import annotations

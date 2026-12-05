@@ -92,7 +92,7 @@ auth:
   session_hours: 12                # 登录保持多久（小时）
 
 # ── 现场添加展品（发表时「当场把仓库变成展品」）──────────────────
-# 只接受本机浏览器发来的请求；部署到公网时请关掉。加进来的仓库记在 data/added.json，
+# 开着登录时只有作者账号能添加/重置；不开登录时只接受本机浏览器（不开登录又要公开到网上时请关掉）。加进来的仓库记在 data/added.json，
 # 永远不能运行 command 型 demo。排练后用控制台的「追加をリセット」或 `uv run python -m repogallery remove` 清掉。
 live_add:
   enabled: true

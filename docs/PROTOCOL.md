@@ -10,7 +10,7 @@ Backend default: `http://127.0.0.1:8770`. In dev, Vite (`:5173`) proxies `/api`,
 |---|---|---|
 | GET | `/api/health` | `{status:"ok", providers:{llm:bool, tts:bool, asr:bool}}` |
 | GET | `/api/me` | `{auth:{enabled, protect:'site'\|'owner'}, user:{name, display, role:'owner'\|'guest'}\|null, site:{title, subtitle}}` (always open) |
-| POST | `/api/login` | body `{username, password}` → `{ok, user}` + cookie `rg_session`; 401 wrong credentials (same answer for unknown users), 429 when locked (per address: 5 failures / 5 min, this machine 10 / 1 min; attempts count before hashing, a success does not reset them), 403 cross-site Origin |
+| POST | `/api/login` | body `{username, password}` → `{ok, user}` + cookie `rg_session`; 401 wrong credentials (same answer for unknown users), 429 when locked (per address, IPv6 per /64: 5 failures / 5 min, this machine 10 / 1 min; attempts count before hashing, a success does not reset them) or when both password checks are busy (not queued), 403 cross-site Origin |
 | POST | `/api/logout` | clears the cookie |
 | GET | `/api/gallery` | `GalleryPayload` (below) |
 | POST | `/api/reload` | reloads `gallery.yaml` + exhibit cards → `{ok:true}` |
@@ -84,6 +84,12 @@ password, so a password change signs the account out everywhere. Without a valid
 | `owner` | only `/?mode=presentation` and `/presenter.html` redirect | only `/api/reload` → 401 | open; presentation `hello` falls back to exhibition with `error {code:'login'}`, owner actions answer `error {code:'forbidden'}` |
 
 Always open: `/login.html`, `/_app/*`, `/api/login`, `/api/logout`, `/api/me`, `/api/health`.
+`/ws/show` (presenter console relay) is for the owner only in both modes.
+
+Behind a reverse proxy or tunnel on the same machine (Colab, `scripts/tunnel.py`): uvicorn takes
+`X-Forwarded-For` / `X-Forwarded-Proto` from 127.0.0.1 only, so the server sees each visitor's address
+(login lockout per visitor) and https (Secure cookie); the proxy must keep the public `Host` header,
+which the same-site check compares with the page's `Origin` (Cloudflare tunnels do).
 Owner actions (presentation mode, `exhibit.add` / `exhibit.reset`, `/api/reload`) need an account with
 role `owner`; with login disabled they fall back to "this machine only" (loopback + local Origin).
 
@@ -107,8 +113,9 @@ Text frames are JSON objects with a `type`. Binary frames are audio.
 | `exhibit.add` | `repo` (`owner/name` or GitHub URL) | **owner only**: add a repository live (react → card streams in → intro) |
 | `exhibit.reset` | — | **owner only**: remove every live-added exhibit (rehearsal reset) |
 
-Owner-only messages are accepted only from a WebSocket on the same machine (loopback) and
-only when `live_add.enabled` is on; otherwise the server answers `error {code:'forbidden'|'live_add'}`.
+Owner-only messages need the owner: with login on, a signed-in account with role `owner`; with login
+off, a WebSocket from this machine (loopback + local Origin). The live add also needs `live_add.enabled`;
+otherwise the server answers `error {code:'forbidden'|'live_add'}`.
 
 ### Server → client
 
@@ -187,9 +194,26 @@ Client key map (stage window and presenter console):
 | PageUp / ← | `cue prev` |
 | Esc / `.` / `b` | `interrupt` (+ cancel recording) |
 
-The presenter console (`presenter.html`) talks to the stage window over
-`BroadcastChannel('repogallery-show')`:
+The presenter console (`presenter.html`) talks to the stage window over two paths at once
+(`web/src/presentation/link.ts`):
+
+- **same browser:** `BroadcastChannel('repogallery-show')` — instant, works while the server is away;
+- **another device** (the console on a phone, through a tunnel or on Colab): the WebSocket `/ws/show`.
+  The server relays every text message from one peer to all the other peers, like the channel. Only
+  the owner may connect (login on: an `owner` account; off: this machine), from a same-site page;
+  others are closed with 1008 before the handshake completes (HTTP 403 — a browser only sees close
+  code 1006, so after a failed connect the console asks `/api/me` and goes to the login page when the
+  owner session is gone). Accepted: JSON objects with
+  `kind` in `state|cmd|claim|hello`, at most 64 000 chars, `mid` ≤ 64 chars; at most 150 messages
+  per 10 s per peer; nothing is queued for later.
+
+Every message carries `mid` (a random id); a page handles a `mid` once, so a message that arrives
+over both paths runs once. `?link=relay` on either page turns its BroadcastChannel off (to try the
+relay inside one browser).
 
 - stage → console: `{kind:'state', show: ShowState|null, status, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: {id, repo, label, state:'working'|'done'|'failed'}|null}`
 - console → stage: `{kind:'cmd', cmd: 'advance'|'prev'|'interrupt'|'goto'|'go'|'say'|'add'|'reset-added', index?, text?}`
   (`say` = typed presenter line, `go` = guide runs the beat alone, `add` = live add `text` as a repository)
+- console → stage: `{kind:'hello'}` (every 2 s, and when the relay connects): the stage answers with its state
+- stage → stage: `{kind:'claim', id, at}` when a stage window starts obeying (and again when its relay
+  reconnects): the window with the newest `at` keeps obeying, older ones stop.

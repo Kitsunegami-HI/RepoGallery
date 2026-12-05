@@ -104,3 +104,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .p-liverow .p-btn { padding: 10px 18px; font-size: 16px; }
 .p-repo-input { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 15px; }
 .p-logout { margin-left: 12px; vertical-align: 1px; font-size: 12px; color: var(--muted); }
+
+/* phone as the remote (through the server relay): one column that scrolls, controls under the thumb */
+@media (max-width: 640px) {
+  #presenter { height: auto; min-height: 100dvh; grid-template-rows: none; padding: 12px 12px 0; gap: 10px; }
+  .p-head { flex-wrap: wrap; gap: 6px 16px; }
+  .p-show { font-size: 18px; }
+  .p-timer { min-width: 0; text-align: left; }
+  .p-clock { font-size: 30px; }
+  .p-clock-of { font-size: 15px; }
+  .p-now, .p-side { padding: 14px 16px; border-radius: 14px; overflow: visible; }
+  .p-beat-title { font-size: 24px; margin: 6px 0 8px; }
+  .p-you { font-size: 21px; }
+  .p-goal { font-size: 16px; }
+  .p-subtitle { font-size: 15px; }
+  .p-controls {
+    position: sticky; bottom: 0; z-index: 2; margin: 0 -12px; gap: 8px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line);
+  }
+  .p-btn { padding: 14px; font-size: 16px; }
+  .p-btn-main { font-size: 20px; }
+  .p-fallback { flex-wrap: wrap; }
+  .p-say-input { font-size: 16px; flex-basis: 100%; } /* 16px+: iOS does not zoom into the field */
+  .p-fallback:last-child { padding-bottom: 12px; }
+}

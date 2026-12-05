@@ -1,8 +1,9 @@
-// Presenter console (presenter.html): teleprompter + controls for the stage window,
-// connected over BroadcastChannel('repogallery-show').
+// Presenter console (presenter.html): teleprompter + controls for the stage window. Same browser:
+// BroadcastChannel; on another device (a phone through a tunnel / Colab): the server relay (link.ts).
 import './presenter.css'
 import { fetchGallery, logout, requireLogin } from './api'
-import { advanceAction, keyToCommand, SHOW_CHANNEL } from './presentation/controller'
+import { advanceAction, keyToCommand } from './presentation/controller'
+import { type RelayState, ShowLink } from './presentation/link'
 import type { BeatInfo, GalleryPayload, ShowChannelMessage, ShowState, ShowSummary } from './types'
 import { h } from './ui/dom'
 
@@ -27,10 +28,11 @@ async function main(): Promise<void> {
     ? `${gallery?.profile?.role ?? '館長'}のパネル`
     : id ? gallery?.exhibits.find(e => e.id === id)?.title ?? id : '入口')
 
-  let channel: BroadcastChannel | null = null
-  try { channel = new BroadcastChannel(SHOW_CHANNEL) }
-  catch { /* unsupported */ }
-  const send = (msg: ShowChannelMessage) => channel?.postMessage(msg)
+  // created once the page is built (its callbacks render)
+  let link: ShowLink | null = null
+  let relay: RelayState = 'off'
+  let lastLoginCheck = 0
+  const send = (msg: ShowChannelMessage) => link?.send(msg)
 
   let last: StateMsg | null = null
   let lastSeen = 0
@@ -161,9 +163,10 @@ async function main(): Promise<void> {
     const s = last
     const show: ShowState | null = s?.show ?? null
     const alive = !!s && Date.now() - lastSeen < 4000
-    el.link.textContent = !s ? 'ステージ画面を待っています…（同じブラウザでメイン画面を ?mode=presentation で開いてください）'
-      : !s.connected ? 'ステージ：サーバー未接続' : alive ? 'ステージ接続中' : 'ステージ応答なし'
-    el.link.className = `p-link ${s && s.connected ? 'ok' : 'warn'}`
+    const via = { off: '', connecting: '中継に接続中…', open: '', closed: '中継: 再接続中…' }[relay]
+    el.link.textContent = (!s ? 'ステージ画面を待っています…（メイン画面を ?mode=presentation で開いてください。別の端末でも可）'
+      : !s.connected ? 'ステージ：サーバー未接続' : alive ? 'ステージ接続中' : 'ステージ応答なし') + (via ? `　·　${via}` : '')
+    el.link.className = `p-link ${s && s.connected && alive ? 'ok' : 'warn'}`
 
     const beat = show?.beat ?? null
     const total = show?.total ?? beats().length
@@ -233,15 +236,26 @@ async function main(): Promise<void> {
     el.clockBar.className = `p-clock-fill ${r >= 1 ? 'over' : r >= 0.8 ? 'warn' : ''}`
   }
 
-  if (channel) {
-    channel.onmessage = (ev) => {
-      const msg = ev.data as ShowChannelMessage
-      if (msg?.kind !== 'state') return
+  link = new ShowLink({
+    broadcast: params.get('link') !== 'relay', // ?link=relay: try the cross-device path in one browser
+    relay: !mock,
+    onMessage: (msg) => {
+      if (msg.kind !== 'state') return
       last = msg
       lastSeen = Date.now()
       render()
-    }
-  }
+    },
+    onRelayOpen: () => send({ kind: 'hello' }),
+    onRelayChange: (s) => { relay = s; render() },
+    // refused, or the server is away: if the owner login ended (password changed, 12 h passed),
+    // go back to the login page (at most one check every 5 s)
+    onConnectFailed: () => {
+      if (Date.now() - lastLoginCheck < 5000) return
+      lastLoginCheck = Date.now()
+      void requireLogin(m => m.user?.role !== 'owner').catch(() => { /* server away: keep retrying */ })
+    },
+  })
+  keepScreenOn()
   send({ kind: 'hello' })
   let ticks = 0
   window.setInterval(() => {
@@ -256,4 +270,26 @@ async function main(): Promise<void> {
 
 function pad(n: number): string {
   return String(n).padStart(2, '0')
+}
+
+/** A phone used as the remote must not dim and lock mid-talk (Screen Wake Lock: https or localhost). */
+function keepScreenOn(): void {
+  if (!('wakeLock' in navigator)) return
+  let lock: WakeLockSentinel | null = null
+  let asking = false
+  const ask = async () => {
+    if (lock || asking || document.visibilityState !== 'visible') return
+    asking = true
+    try {
+      lock = await navigator.wakeLock.request('screen')
+      lock.addEventListener('release', () => { lock = null })
+    }
+    catch { /* refused until the page is touched, or not allowed: try again on the next touch */ }
+    finally {
+      asking = false
+    }
+  }
+  document.addEventListener('visibilitychange', () => void ask())
+  window.addEventListener('pointerdown', () => void ask())
+  void ask()
 }

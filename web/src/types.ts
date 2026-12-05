@@ -155,10 +155,12 @@ export type ClientMessage
     | { type: 'exhibit.add', repo: string }
     | { type: 'exhibit.reset' }
 
-// presenter console <-> stage window (BroadcastChannel 'repogallery-show')
+// presenter console <-> stage window: BroadcastChannel 'repogallery-show' in one browser,
+// the server relay /ws/show across devices (presentation/link.ts adds a message id `mid`)
 export type ShowChannelMessage
   = | { kind: 'state', show: ShowState | null, status: GuideStatus, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: LiveStatus | null }
     | { kind: 'cmd', cmd: 'advance' | 'prev' | 'interrupt' | 'goto' | 'go' | 'say' | 'add' | 'reset-added', index?: number, text?: string }
-    /** A stage window that was just started takes over; older stage windows stop obeying the console. */
-    | { kind: 'claim', id: string }
+    /** A stage window that was just started takes over; older stage windows stop obeying the console.
+     *  `at` = when it started obeying (ms): the newest window wins, on any device. */
+    | { kind: 'claim', id: string, at?: number }
     | { kind: 'hello' }

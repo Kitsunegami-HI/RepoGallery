@@ -582,6 +582,31 @@ def new_entry(settings: Settings, repo: str) -> dict:
 
 
 # ── CLI ─────────────────────────────────────────────────────────
+async def refresh_sources(settings: Settings, only: list[str] | None = None, force: bool = False) -> int:
+    """Only the source caches for code reading (data/code/, not in git): e.g. on a fresh machine or a
+    Colab runtime. The cards stay exactly as they are. Returns how many exhibits failed."""
+    token = settings.secret(settings.github.get("token_env"))
+    failed = 0
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=True) as http:
+        for entry in settings.all_exhibits:
+            ex_id = exhibit_id(entry)
+            if only and ex_id not in only:
+                continue
+            repo = entry["repo"]
+            try:
+                info = await _gh(http, token, f"/repos/{repo}")
+                if info is None:
+                    raise RuntimeError(f"repository {repo} not found (private? check {settings.github.get('token_env')})")
+                n = await refresh_code(settings, token, ex_id, repo, info.get("default_branch") or "main",
+                                       info.get("pushed_at"), force=force)
+                print(f"[{ex_id}] {repo}: " + ("source already current" if n is None else f"source cached ({n} files)"),
+                      flush=True)
+            except Exception as exc:  # noqa: BLE001
+                failed += 1
+                print(f"[{ex_id}] {repo}: FAILED — {type(exc).__name__}: {exc}", flush=True)
+    return failed
+
+
 async def ingest(settings: Settings, only: list[str] | None = None, force: bool = False, code: bool = True) -> list[dict]:
     llm = build_llm(settings, "ingest_llm")
     if not llm.available:

@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> None:
     ing.add_argument("ids", nargs="*", help="only these exhibit ids")
     ing.add_argument("-f", "--force", action="store_true", help="regenerate even if the repo is unchanged")
     ing.add_argument("--no-code", action="store_true", help="skip caching the source for the guide's code reading")
+    ing.add_argument("--code-only", action="store_true",
+                     help="only download the source caches (data/code/) and keep the cards as they are, e.g. on Colab")
     add = sub.add_parser("add", help="add a repository (kept in data/added.json, like the live add on stage)")
     add.add_argument("repo", help="owner/name or a github.com URL")
     rem = sub.add_parser("remove", help="remove exhibits that were added (never touches gallery.yaml)")
@@ -44,8 +46,12 @@ def main(argv: list[str] | None = None) -> None:
     settings = Settings(args.config)
 
     if args.cmd == "ingest":
-        from .ingest import ingest
+        from .ingest import ingest, refresh_sources
 
+        if args.code_only:
+            if args.no_code:
+                parser.error("--code-only and --no-code exclude each other")
+            sys.exit(1 if asyncio.run(refresh_sources(settings, args.ids or None, args.force)) else 0)
         asyncio.run(ingest(settings, args.ids or None, args.force, code=not args.no_code))
         return
     if args.cmd == "add":

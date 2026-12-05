@@ -1,16 +1,21 @@
 // Presentation mode: key map (PROTOCOL.md), presenter recording and the bridge to the
-// presenter console over BroadcastChannel('repogallery-show').
+// presenter console (same browser: BroadcastChannel; another device: the server relay — link.ts).
 import type { Recorder } from '../contracts'
 import type { Session } from '../net/session'
 import type { GuideStatus, LiveStatus, ShowChannelMessage, ShowState } from '../types'
+import { ShowLink } from './link'
 
-export const SHOW_CHANNEL = 'repogallery-show'
+export { SHOW_CHANNEL } from './link'
 
 export interface ControllerDeps {
   session: Session
   recorder: Recorder | null
   /** Presenter mic allowed (modes.presentation.mic !== 'off'). */
   micEnabled: boolean
+  /** Server relay for a console on another device (off on mock pages). */
+  relay?: boolean
+  /** Same-browser channel (`?link=relay` turns it off to try the relay alone). */
+  broadcast?: boolean
   onRecording?: (on: boolean) => void
   onInterrupt?: () => void
   onNotice?: (msg: string) => void
@@ -57,18 +62,23 @@ export class PresentationController {
   /** Another stage window took over (e.g. start.cmd was run again): stay quiet. */
   private superseded = false
   private readonly instanceId = Math.random().toString(36).slice(2)
-  private channel: BroadcastChannel | null = null
+  /** When this window started obeying the console: the most recent stage wins a claim. */
+  private claimAt = 0
+  private readonly link: ShowLink
   private readonly d: ControllerDeps
 
   constructor(deps: ControllerDeps) {
     this.d = deps
-    try {
-      this.channel = new BroadcastChannel(SHOW_CHANNEL)
-      this.channel.onmessage = ev => this.onChannel(ev.data as ShowChannelMessage)
-    }
-    catch {
-      this.channel = null
-    }
+    this.link = new ShowLink({
+      broadcast: deps.broadcast,
+      relay: deps.relay,
+      onMessage: msg => this.onChannel(msg),
+      // a console on another device joined, or the relay came back: re-assert this window, send the state
+      onRelayOpen: () => {
+        if (this.enabled) this.claim()
+        this.broadcast()
+      },
+    })
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.repeat) return
       const t = e.target
@@ -88,10 +98,14 @@ export class PresentationController {
   enable(): void {
     this.enabled = true
     this.superseded = false
-    // only the most recently started stage window obeys the console
-    try { this.channel?.postMessage({ kind: 'claim', id: this.instanceId } satisfies ShowChannelMessage) }
-    catch { /* channel closed */ }
+    // only the most recently started stage window obeys the console (on any device)
+    this.claimAt = Date.now()
+    this.claim()
     this.broadcast()
+  }
+
+  private claim(): void {
+    this.link.send({ kind: 'claim', id: this.instanceId, at: this.claimAt })
   }
 
   setShow(state: ShowState): void {
@@ -189,9 +203,16 @@ export class PresentationController {
       this.broadcast()
     }
     else if (msg.kind === 'claim' && msg.id !== this.instanceId && this.enabled) {
-      this.enabled = false
-      this.superseded = true
-      this.d.onNotice?.('別のステージ画面に切り替わりました（この画面はもう操作を受け付けません）')
+      // the newer window wins; an older one re-claiming (its relay reconnected) is told again
+      const at = typeof msg.at === 'number' ? msg.at : Number.POSITIVE_INFINITY
+      if (at > this.claimAt || (at === this.claimAt && msg.id > this.instanceId)) {
+        this.enabled = false
+        this.superseded = true
+        this.d.onNotice?.('別のステージ画面に切り替わりました（この画面はもう操作を受け付けません）')
+      }
+      else {
+        this.claim()
+      }
     }
     else if (msg.kind === 'cmd' && this.enabled) {
       this.run(msg.cmd, msg.index, msg.text)
@@ -199,7 +220,7 @@ export class PresentationController {
   }
 
   private broadcast(): void {
-    if (!this.channel || this.superseded) return
+    if (this.superseded) return
     const msg: ShowChannelMessage = {
       kind: 'state',
       show: this.show,
@@ -210,7 +231,6 @@ export class PresentationController {
       mic: this.d.micEnabled && !!this.d.recorder,
       live: this.live,
     }
-    try { this.channel.postMessage(msg) }
-    catch { /* channel closed */ }
+    this.link.send(msg)
   }
 }

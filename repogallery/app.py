@@ -22,6 +22,7 @@ from .exhibits import Exhibit, Gallery
 from .live import LiveAdder
 from .profile import Profile
 from .providers import build_asr, build_llm, build_tts
+from .relay import ShowRelay
 from .session import GuideSession
 from .show import Show, load_show
 
@@ -62,6 +63,8 @@ class AppState:
         self._last_warm = 0.0
         self._build()
         self.live = LiveAdder(self)
+        # presenter console <-> stage on other devices (kept across reloads, like the sessions)
+        self.relay = ShowRelay()
 
     def _build(self) -> None:
         s = self.settings
@@ -214,6 +217,8 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
         if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         client = request.client.host if request.client else "?"
+        if hash_slots.locked():  # both checks busy (a flood?): answer now instead of queueing behind it
+            return JSONResponse({"error": "混み合っています。数秒待ってからもう一度試してください。"}, status_code=429)
         wait = auth.begin_attempt(client)  # counted before the slow hash: parallel guesses hit the limit too
         if wait:
             when = f"{int(wait) + 1}秒" if wait < 60 else f"{int(wait // 60) + 1}分"
@@ -294,6 +299,20 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
         finally:
             state.sessions.discard(session)
             await session.close()
+
+    @app.websocket("/ws/show")
+    async def show_relay(ws: WebSocket) -> None:
+        """Presenter console <-> stage window when they are on different devices (PROTOCOL.md).
+        The console drives the stage (and the live add), so: the owner only, from a same-site page."""
+        origin = ws.headers.get("origin")
+        client = ws.client.host if ws.client else None
+        user = state.auth.user_from(ws.cookies)
+        if not origin_allowed(origin, ws.headers.get("host")) or not state.owner(user, client, origin):
+            log.warning("refused a show relay connection from %s (origin %s)", client, origin)
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        await state.relay.run(ws, f"{user['name'] if user else 'local'}@{client}")
 
     s = state.settings
     for url, directory in (("/assets", s.assets_dir), ("/media", s.media_dir)):

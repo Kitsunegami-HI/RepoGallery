@@ -191,6 +191,8 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null): void {
         session,
         recorder,
         micEnabled: micMode !== 'off',
+        relay: !mock, // a console on another device (phone) reaches this window through the server
+        broadcast: params.get('link') !== 'relay',
         onRecording: on => overlay.setRecording(on),
         onInterrupt: () => resetVoiceUi(),
         onNotice: msg => overlay.toast(msg),

@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import posixpath
@@ -44,6 +45,7 @@ ITERATIONS = 600_000            # OWASP 2023 guidance for PBKDF2-HMAC-SHA256
 LIMITS = {"remote": (5, 300.0), "local": (10, 60.0)}
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 HASH_SLOTS = 2                  # concurrent PBKDF2 checks (keeps login floods off the shared thread pool)
+MAX_TRACKED = 5000              # addresses with recent failures kept in memory before old ones are dropped
 NAME_RX = re.compile(r"^[A-Za-z0-9_.\-]{1,32}$")
 PUBLIC_PATHS = {"/login.html", "/api/login", "/api/logout", "/api/me", "/api/health", "/favicon.ico"}
 
@@ -243,12 +245,28 @@ class AuthManager:
         return "api" if norm == "/api/reload" else None
 
     # ── logging in ─────────────────────────────────────────────
+    @staticmethod
+    def _key(client: str) -> str:
+        """Whose attempts these are. An IPv6 visitor (behind a tunnel: Cloudflare's view of them) can
+        rotate through a whole /64 at will, so the /64 counts as one address."""
+        try:
+            ip = ipaddress.ip_address(client)
+        except ValueError:
+            return client
+        if ip.version == 6 and not ip.is_loopback:
+            return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+        return client
+
     def begin_attempt(self, client: str) -> float:
         """Count this attempt before the slow hash (parallel guesses cannot exceed the limit).
         Returns the seconds the address is still locked for (0 = go ahead)."""
         limit, window = LIMITS["local" if client in LOCAL else "remote"]
         now = time.monotonic()
-        tries = self._failures.setdefault(client, deque())
+        key = self._key(client)
+        if len(self._failures) > MAX_TRACKED:  # many addresses: forget the ones with nothing left to count
+            for k in [k for k, d in self._failures.items() if not d or now - d[-1] > LIMITS["remote"][1]]:
+                del self._failures[k]
+        tries = self._failures.setdefault(key, deque())
         while tries and now - tries[0] > window:
             tries.popleft()
         if len(tries) >= limit:
@@ -259,9 +277,12 @@ class AuthManager:
     def attempt_succeeded(self, client: str) -> None:
         """A correct password takes back only its own attempt: earlier failures keep counting,
         so logging in with one account cannot reset guesses against another."""
-        tries = self._failures.get(client)
+        key = self._key(client)
+        tries = self._failures.get(key)
         if tries:
             tries.pop()
+        if not tries:
+            self._failures.pop(key, None)
 
     def check_password(self, name: str, password: str) -> dict | None:
         """Slow on purpose (PBKDF2): call it in a thread. Unknown names cost the same time."""
