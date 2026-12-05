@@ -109,7 +109,7 @@ uv run python -m repogallery user list
 
 - **排练完要重置**：控制台「↺ 追加をリセット」或 `uv run python -m repogallery remove`，会删掉现场加的展品卡、图片和源码缓存（gallery.yaml 里的展品不会动）。如果没重置，下次「添加」同一个仓库时她会说「这件已经展出了」并直接介绍。
 - 加进来的仓库记在 `data/added.json`，不会写进 gallery.yaml，也永远不能运行 `command` 型 demo。
-- `live_add.presets` 可以预先给「要现场添加的仓库」写设置（别名、介绍方向、`code: true`）。发表时添加的 `Kitsunegami-HI/RepoGallery`（这个作品集自己，私有仓库）就是在这里授权读源码的。
+- `live_add.presets` 可以预先给「要现场添加的仓库」写设置（别名、介绍方向、`code: true`）。发表时添加的 `Kitsunegami-HI/RepoGallery`（这个作品集自己）的别名、介绍方向和 `code: true` 就写在这里：它是公开仓库，本来就能读源码，写上 `code: true` 是为了改回私有时也照样能读。
 - 私有仓库也能添加：README 里的图片改走 GitHub API 下载（token 只发给 api.github.com），源码同样经 API 取得。
 - 只接受本机浏览器发来的添加/重置请求；**部署到公网时把 `live_add.enabled` 改成 false**。
 

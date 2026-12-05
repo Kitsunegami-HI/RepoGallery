@@ -102,7 +102,7 @@ live_add:
   # 私有仓库要让琴葉读源码，就写 code: true。
   presets:
     Kitsunegami-HI/RepoGallery:    # 发表时当场把这个作品集自己加进来
-      code: true                   # 私有仓库，也允许读源码（提问环节读她自己的代码）
+      code: true                   # 提问环节读她自己的代码。公开仓库本来就能读，写上是为了改回私有时也照样能读
       aliases: [RepoGallery, レポギャラリー, この美術館]
       guide:
         emphasize: [この美術館そのものが作品であること, 返事の速さ（文ごとに音声合成して先に話し始める）, 技術的な質問には自分のソースコードを読んで答えられること]
