@@ -39,6 +39,15 @@ class Settings:
         self.path = Path(path or os.environ.get("REPOGALLERY_CONFIG") or ROOT / "gallery.yaml").resolve()
         self.root = self.path.parent
         self.raw: dict[str, Any] = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
+        # REPOGALLERY_PROFILE=<name> (environment or .env): gallery.yaml's profiles.<name> laid over the rest,
+        # e.g. `gemini` on Colab. A name that is not there is an error, never a silent fallback.
+        self.profile = os.environ.get("REPOGALLERY_PROFILE", "").strip() or None
+        if self.profile:
+            profiles = self.raw.get("profiles") if isinstance(self.raw.get("profiles"), dict) else {}
+            if not isinstance(profiles.get(self.profile), dict):
+                raise ValueError(f"REPOGALLERY_PROFILE={self.profile}: gallery.yaml has no profiles.{self.profile} "
+                                 f"(available: {', '.join(profiles) or 'none'})")
+            self.raw = deep_merge(self.raw, profiles[self.profile])
 
     # ── sections ────────────────────────────────────────────────
     def section(self, name: str) -> dict:

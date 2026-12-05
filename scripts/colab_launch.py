@@ -8,7 +8,9 @@
     rg.stop()
 
 Secrets — Colab: the key icon in the left bar, with "Notebook access" on; elsewhere: environment variables.
-    DEEPSEEK_API_KEY, FISH_AUDIO_API_KEY   the guide's voice and words (names from .env.example)
+    GEMINI_API_KEY (or GOOGLE_API_KEY)     the guide's words with setup(llm="gemini"), the default here
+    DEEPSEEK_API_KEY                       instead, with setup(llm="deepseek")
+    FISH_AUDIO_API_KEY                     the guide's voice and the presenter's speech recognition
     GITHUB_TOKEN                           optional (rate limit; needed for private repositories)
     RG_PASSWORD                            the owner's login password; without it a random one is shown once
 They are written to .env on the runtime only, never printed.
@@ -104,6 +106,8 @@ print(json.dumps({
              "owners": [n for n in users if a.role_of(n) == "owner"], "unreadable": bool(a.store.error)},
     "port": int(s.server.get("port", 8770)),
     "keys": {k: bool(s.secret(k)) for k in keys},
+    "llm": {"model": s.provider("llm").get("model"), "key_env": s.provider("llm").get("api_key_env"),
+            "has_key": bool(s.secret(s.provider("llm").get("api_key_env")))},
     "vrm": str(s.guide.get("vrm") or ""),
 }))
 """
@@ -173,8 +177,14 @@ def _env_names() -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def write_env() -> None:
-    """.env from the secrets (kept values that have no secret); never printed."""
+ALIASES = {"GEMINI_API_KEY": ("GOOGLE_API_KEY",)}  # Colab's "import a Gemini key" may name it GOOGLE_API_KEY
+LLM_PROFILES = {"gemini": "gemini", "deepseek": None}  # notebook choice -> gallery.yaml profiles.<name>
+
+
+def write_env(llm: str = "gemini") -> None:
+    """.env from the secrets (kept values that have no secret) + the LLM choice; never printed."""
+    if llm not in LLM_PROFILES:
+        raise ValueError(f"llm は {' / '.join(LLM_PROFILES)} のどれかにしてください（{llm!r}）")
     path = ROOT / ".env"
     current: dict[str, str] = {}
     if path.exists():
@@ -182,8 +192,18 @@ def write_env() -> None:
             m = re.match(r"^([A-Z][A-Z0-9_]*)=(.*)$", ln)
             if m:
                 current[m.group(1)] = m.group(2)
+    profile = LLM_PROFILES[llm]
+    if profile:
+        current["REPOGALLERY_PROFILE"] = profile
+    else:
+        current.pop("REPOGALLERY_PROFILE", None)
+    _say(f"  LLM: {llm}" + (f"（gallery.yaml の profiles.{profile}）" if profile else "（gallery.yaml のまま）"))
     for name in _env_names():
         value, where = _secret(name)
+        for alias in ALIASES.get(name, ()):
+            if not value:
+                value, alias_where = _secret(alias)
+                where = f"{alias_where}: {alias}" if value else where
         if value:
             if "\n" in value or "\r" in value:
                 raise RuntimeError(f"{name} に改行が含まれています")
@@ -311,20 +331,25 @@ def refresh_code() -> None:
         _say("  ! 一部のソースを取得できませんでした（その作品ではコードを読めません）")
 
 
-def setup(vrm: str | None = "RepoGallery/Kotoba.vrm", upload_vrm: bool = True) -> None:
+def setup(vrm: str | None = "RepoGallery/Kotoba.vrm", upload_vrm: bool = True, llm: str = "gemini") -> None:
     """Everything before start(); safe to run again (only what is missing or changed is redone).
 
-    vrm: path in Google Drive (MyDrive/...) or an absolute path on this machine."""
+    vrm: path in Google Drive (MyDrive/...) or an absolute path on this machine.
+    llm: "gemini" (gallery.yaml profiles.gemini, key GEMINI_API_KEY) or "deepseek" (gallery.yaml as is)."""
     t0 = time.monotonic()
     try:  # QR code for the phone in start()'s output; optional
         import segno  # noqa: F401
     except ImportError:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "segno"], capture_output=True)
     _step("1/5 シークレット → .env")
-    write_env()
+    write_env(llm)
     _step("2/5 依存とビルド")
     install()
     info = _inspect()
+    if not info["llm"]["has_key"]:  # without it the guide cannot say a word
+        raise RuntimeError(f"{info['llm']['key_env']} がありません（{info['llm']['model']} 用）。"
+                           "Colab の🔑シークレットに入れて「ノートブックからのアクセス」をオンにしてから、もう一度実行してください")
+    _say(f"  ✓ 案内役の LLM: {info['llm']['model']}")
     missing = [k for k, ok in info["keys"].items() if not ok]
     if missing:
         _say(f"  ! 未設定のキー: {', '.join(missing)}（その機能は使えません）")

@@ -26,11 +26,7 @@ providers:
     # deepseek-flash 关思考首 token ≈0.45s，开思考 ≈2.2s 且容易跑成中文。
     extra:
       extra_body: {thinking: {type: disabled}}
-  # Gemini 备选（预付额度充值后可切回）：
-  #   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  #   model: gemini-3.1-flash-lite
-  #   api_key_env: GEMINI_API_KEY
-  #   extra: {reasoning_effort: none}
+  # Gemini：见文件末尾的 profiles.gemini（Colab 上默认用它）
   ingest_llm:                      # 生成展品卡用的模型；不写的字段沿用 llm（离线跑，开思考求质量）
     temperature: 0.4
     max_tokens: 8000
@@ -145,3 +141,18 @@ exhibits:
   - repo: Kitsunegami-HI/MinecraftLogosMod
     id: logos
     aliases: [Logos, ロゴス, 呪文, スペル, 魔法]
+
+# ── 可切换的设置组（profile）：环境变量或 .env 里写 REPOGALLERY_PROFILE=<名字> 时，叠加在上面的设置上 ──
+# Colab 上 scripts/colab_launch.py 默认用 gemini（Colab 的密钥里放 GEMINI_API_KEY，和 ハンズオン 一样）。
+profiles:
+  gemini:
+    providers:
+      llm:                         # 只换导览员的大脑；语音（FishAudio）不变
+        base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+        model: gemini-4-hydrogen
+        api_key_env: GEMINI_API_KEY
+        extra: {extra_body: null, reasoning_effort: none}   # 去掉 DeepSeek 的 thinking 参数，关思考求速度
+      ingest_llm:                  # 生成展品卡：离线跑，可以想一想
+        extra: {extra_body: null, reasoning_effort: medium}
+      live_llm:                    # 现场添加：要快
+        extra: {extra_body: null, reasoning_effort: none}

@@ -125,12 +125,13 @@ uv run python -m repogallery user list                                # 谁是 a
 
 `colab/RepoGallery.ipynb` 把整个展厅部署到 Colab 运行时上，用 Cloudflare 临时隧道给它一个公网 https 地址（免费，不用注册）。接投影的电脑打开舞台页，手机打开发表者控制台，两边都用作者账号登录。
 
-1. 在 Colab 左侧栏的钥匙图标（Secrets）里添加 `DEEPSEEK_API_KEY`、`FISH_AUDIO_API_KEY`、`GITHUB_TOKEN`、`RG_PASSWORD`（作者账号的密码，**至少 12 个字符**：网址公开、用户名也写在公开的 gallery.yaml 里，密码是唯一的钥匙；推荐在手机上好输入的长短语），并打开「笔记本访问权限」。Colab 的出口 IP 是共用的，`GITHUB_TOKEN` 不填很容易撞上 GitHub 的限流。
+1. 在 Colab 左侧栏的钥匙图标（Secrets）里添加 `GEMINI_API_KEY`（和 ハンズオン 同名；用 Colab 的「导入 Gemini 密钥」得到的 `GOOGLE_API_KEY` 也行）、`FISH_AUDIO_API_KEY`、`GITHUB_TOKEN`、`RG_PASSWORD`（发表者账号的密码，**至少 12 个字符**：网址公开、用户名也写在公开的 gallery.yaml 里，密码是唯一的钥匙；推荐在手机上好输入的长短语），并打开「笔记本访问权限」。Colab 的出口 IP 是共用的，`GITHUB_TOKEN` 不填很容易撞上 GitHub 的限流。
 2. 把 `Kotoba.vrm` 放到云端硬盘的 `MyDrive/RepoGallery/`，或者运行 ① 时按提示上传（只放在这台运行时上）。
 3. 依次运行 ①（克隆、装依赖、构建、写密钥、建账号，首次约 3–5 分钟）和 ②（启动，显示网址和手机用的二维码）。发表期间让 ③ 一直运行：它显示服务器日志，也让运行时不被判定为闲置。
 
 逻辑都在 `scripts/colab_launch.py`，在普通 Linux 上也能用（密钥改从环境变量读）。几点说明：
 
+- **Colab 上导览员默认用 Gemini**（`gemini-4-hydrogen`，`gallery.yaml` 的 `profiles.gemini`；① 把 `REPOGALLERY_PROFILE=gemini` 写进 `.env`）。声音仍是 FishAudio 的琴葉。① 里把 `LLM` 选成 `deepseek` 就和本机一样（要 `DEEPSEEK_API_KEY`）。本机实测：Gemini 关思考首个 token 约 1.4 秒，DeepSeek 约 0.45 秒；读代码的工具调用两边都正常。
 - Colab 上没有 `data/code`（不进 git），① 会用 `ingest --code-only` 补上源码缓存，展品卡保持仓库里的版本不变。
 - 公开前会检查：正在运行的服务器开着登录、有作者账号，否则拒绝开隧道。隧道后面服务器看到的是访客的真实 IP，Cookie 带 Secure。
 - 连错锁定按 IP 计（IPv6 按 /64）：5 分钟内错 5 次锁 5 分钟。本机的宽松规则（10 次 / 1 分钟）在隧道后面不适用，笔记本和手机若在同一网络也共用一个计数。两台设备请在发表前就登录好（登录保持 12 小时）。
@@ -145,6 +146,7 @@ uv run python -m repogallery user list                                # 谁是 a
 ## 配置（全部在 `gallery.yaml`）
 
 - `providers.llm / ingest_llm / live_llm / tts / asr`：任何 OpenAI 兼容 LLM；FishAudio TTS/ASR。密钥用 `api_key_env` 指向 `.env` 里的变量。`live_llm` 沿用 `ingest_llm`，`ingest_llm` 沿用 `llm`，只写要改的字段。
+- `profiles.<名字>`：一组叠加在其余设置上的覆盖值，环境变量或 `.env` 里写 `REPOGALLERY_PROFILE=<名字>` 时生效（写错名字会直接报错）。现在有 `gemini`：把三个 LLM 换成 Gemini，并去掉 DeepSeek 专用的 thinking 参数。本机想试 Gemini 就在 `.env` 加一行 `REPOGALLERY_PROFILE=gemini`。
 - `live_add`：现场添加（开关、预留空画框数、超时）。`guide.code_reading`：读代码总开关。
 - `guide`：名字、人设文件、语音规则、VRM 路径（`assets/private/` 不进 git）、待机动画、允许驱动的表情白名单。
 - `exhibits`：仓库列表。作者也可以在作品仓库根目录放 `.repogallery.yml`（同样的字段），`gallery.yaml` 优先：
