@@ -9,8 +9,9 @@ Backend default: `http://127.0.0.1:8770`. In dev, Vite (`:5173`) proxies `/api`,
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/health` | `{status:"ok", providers:{llm:bool, tts:bool, asr:bool}}` |
-| GET | `/api/me` | `{auth:{enabled, protect:'site'\|'owner'}, user:{name, display, role:'owner'\|'guest'}\|null, site:{title, subtitle}}` (always open) |
+| GET | `/api/me` | `{auth:{enabled, protect:'site'\|'owner', signup}, user:{name, display, role:'owner'\|'guest'}\|null, site:{title, subtitle}}` (always open) |
 | POST | `/api/login` | body `{username, password}` → `{ok, user}` + cookie `rg_session`; 401 wrong credentials (same answer for unknown users), 429 when locked (per address, IPv6 per /64: 5 failures / 5 min, this machine 10 / 1 min; attempts count before hashing, a success does not reset them) or when both password checks are busy (not queued), 403 cross-site Origin |
+| POST | `/api/signup` | `auth.signup` only (else 404). body `{display, username, password}` → a new visitor account, signed in like `/api/login` (`{ok, user}` + cookie). 400 with a message (name format, taken or reserved — `auth.admins`, `auth.username`, case-insensitive —, password under 8, no admin account yet, 300 self-registered accounts reached), 429 (per address: 30 / 10 min, this machine 60 / 1 min; or no password-hash slot within 8 s), 403 cross-site Origin. `display` is NFKC-normalised, control characters dropped, 24 characters at most (defaults to the username) |
 | POST | `/api/logout` | clears the cookie |
 | GET | `/api/gallery` | `GalleryPayload` (below) |
 | POST | `/api/reload` | reloads `gallery.yaml` + exhibit cards → `{ok:true}` |
@@ -28,7 +29,7 @@ interface GalleryPayload {
   }
   exhibits: ExhibitCard[]                     // gallery.yaml order, then data/added.json
   live_add: { enabled: boolean; reserve: number; pending?: string | null }  // empty frames kept for live-added exhibits
-  auth: { enabled: boolean; protect: 'site' | 'owner' }
+  auth: { enabled: boolean; protect: 'site' | 'owner'; signup: boolean }
   profile: ProfileInfo | null                  // the director (author): entrance staff panel (profile.yaml)
   presence: { enabled: boolean; names: boolean; on_stage: boolean }  // visitors see each other (/ws/presence)
 }
@@ -84,7 +85,7 @@ password, so a password change signs the account out everywhere. Without a valid
 | `site` | 303 → `/login.html?next=<path>` | 401 | refused (close 1008) |
 | `owner` | only `/?mode=presentation` and `/presenter.html` redirect | only `/api/reload` → 401 | open; presentation `hello` falls back to exhibition with `error {code:'login'}`, owner actions answer `error {code:'forbidden'}` |
 
-Always open: `/login.html`, `/_app/*`, `/api/login`, `/api/logout`, `/api/me`, `/api/health`.
+Always open: `/login.html`, `/_app/*`, `/api/login`, `/api/logout`, `/api/signup`, `/api/me`, `/api/health`.
 `/ws/show` (presenter console relay) is for the owner only in both modes.
 
 Behind a reverse proxy or tunnel on the same machine (Colab, `scripts/tunnel.py`): uvicorn takes
@@ -96,7 +97,9 @@ role `owner`; with login disabled they fall back to "this machine only" (loopbac
 
 Roles come from `gallery.yaml`, not from `users.json`: `owner` (the admin, who presents) = the names in
 `auth.admins`, or the first account in `users.json` while that list is empty; every other account is a
-`guest` (visitor). `/api/me`, the login answer and the WebSocket all use this role.
+`guest` (visitor). `/api/me`, the login answer and the WebSocket all use this role. Accounts made with
+`/api/signup` carry `"signup": true` in `users.json`: they are always visitors and never count as "the first
+account" (`user purge` removes them all).
 
 Which mode `/` opens: `?mode=` decides when given. Without it the stage page asks `/api/me`: the admin gets
 presentation mode (the address becomes `/?mode=presentation`), everyone else the exhibition. A visitor

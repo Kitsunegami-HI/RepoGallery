@@ -8,6 +8,8 @@ random password when none is chosen. Added on purpose:
   changing a password signs out that user's other sessions;
 - repeated failures from one address are locked out for a few minutes;
 - accounts are "owner" (may present, add repos live, reload) or "guest" (may only look);
+- `auth.signup` lets visitors make their own account on the login page (always a visitor, never
+  an admin; capped and rate-limited) — for an event where the audience joins from their phones;
 - `auth.protect` decides what needs a login: `site` (everything, like the hands-on) or
   `owner` (visitors browse freely; presentation, presenter console and owner tools need it).
 
@@ -15,6 +17,7 @@ random password when none is chosen. Added on purpose:
     uv run python -m repogallery user add <name> --generate     # random password, shown once
     uv run python -m repogallery user add <name> --guest --display 審査員
     uv run python -m repogallery user passwd <name> | remove <name> | list | ensure
+    uv run python -m repogallery user purge                     # remove every self-registered account
 """
 
 from __future__ import annotations
@@ -28,7 +31,9 @@ import logging
 import posixpath
 import re
 import secrets
+import threading
 import time
+import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
@@ -47,7 +52,12 @@ LOCAL = {"127.0.0.1", "::1", "localhost"}
 HASH_SLOTS = 2                  # concurrent PBKDF2 checks (keeps login floods off the shared thread pool)
 MAX_TRACKED = 5000              # addresses with recent failures kept in memory before old ones are dropped
 NAME_RX = re.compile(r"^[A-Za-z0-9_.\-]{1,32}$")
-PUBLIC_PATHS = {"/login.html", "/api/login", "/api/logout", "/api/me", "/api/health", "/favicon.ico"}
+PUBLIC_PATHS = {"/login.html", "/api/login", "/api/logout", "/api/signup", "/api/me", "/api/health", "/favicon.ico"}
+# self-registration (auth.signup): accounts per address within the window, and in all. A venue's
+# Wi-Fi puts the whole audience behind one address, so the per-address limit is generous.
+SIGNUP_LIMITS = {"remote": (30, 600.0), "local": (60, 60.0)}
+SIGNUP_MAX = 300
+DISPLAY_LEN = 24
 
 
 def _b64(raw: bytes) -> str:
@@ -87,6 +97,7 @@ class UserStore:
         self.path = path
         self.error: str | None = None
         self._cache: tuple[float, dict[str, dict]] | None = None
+        self._lock = threading.Lock()  # read-modify-write of the file (sign-ups arrive in parallel)
 
     def load(self) -> dict[str, dict]:
         try:
@@ -144,24 +155,51 @@ class UserStore:
             raise ValueError("ユーザー名は半角英数字と _ . - で 1〜32 文字にしてください")
         if len(password) < 8:
             raise ValueError("パスワードは 8 文字以上にしてください")
-        users = self._for_update()
-        old = users.get(name) or {}
-        users[name] = {
-            "name": name,
-            "display": display if display is not None else old.get("display", ""),
-            "role": role or old.get("role") or "owner",
-            "hash": hash_password(password),
-            "sv": secrets.token_hex(8),  # sessions signed before this change (or for a removed namesake) stop working
-        }
-        self.save(users)
-        return users[name]
+        encoded = hash_password(password)  # slow: outside the lock
+        with self._lock:
+            users = self._for_update()
+            old = users.get(name) or {}
+            users[name] = {
+                "name": name,
+                "display": display if display is not None else old.get("display", ""),
+                "role": role or old.get("role") or "owner",
+                "hash": encoded,
+                "sv": secrets.token_hex(8),  # sessions signed before this change (or for a removed namesake) stop working
+            }
+            if old.get("signup"):
+                users[name]["signup"] = True
+            self.save(users)
+            return users[name]
+
+    def add_signup(self, name: str, password: str, display: str, *, cap: int) -> dict:
+        """A visitor's own account (auth.signup). Never replaces an existing one."""
+        encoded = hash_password(password)  # slow: outside the lock
+        with self._lock:
+            users = self._for_update()
+            if any(n.casefold() == name.casefold() for n in users):
+                raise ValueError("そのユーザー名はもう使われています。別の名前にしてください。")
+            if sum(1 for u in users.values() if u.get("signup")) >= cap:
+                raise ValueError("登録の受付は締め切りました。")
+            users[name] = {"name": name, "display": display, "role": "guest", "hash": encoded,
+                           "sv": secrets.token_hex(8), "signup": True}
+            self.save(users)
+            return users[name]
 
     def remove(self, name: str) -> bool:
-        users = self._for_update()
-        if users.pop(name, None) is None:
-            return False
-        self.save(users)
-        return True
+        with self._lock:
+            users = self._for_update()
+            if users.pop(name, None) is None:
+                return False
+            self.save(users)
+            return True
+
+    def purge_signups(self) -> int:
+        with self._lock:
+            users = self._for_update()
+            keep = {n: u for n, u in users.items() if not u.get("signup")}
+            if len(keep) != len(users):
+                self.save(keep)
+            return len(users) - len(keep)
 
 
 def public_user(user: dict) -> dict:
@@ -184,7 +222,9 @@ class AuthManager:
         self.default_name = self.admins[0] if self.admins else str(cfg.get("username") or "owner")
         self.store = UserStore(settings.path_of(cfg.get("users_file") or "data/users.json"))
         self.secret = self._secret(settings, cfg)
+        self.signup = self.enabled and bool(cfg.get("signup", False))
         self._failures: dict[str, deque] = {}
+        self._signups: dict[str, deque] = {}
         self._dummy: str | None = None
 
     @staticmethod
@@ -236,7 +276,9 @@ class AuthManager:
         """'owner' (admin: presents, console, live add) or 'guest' (visitor), from gallery.yaml."""
         if self.admins:
             return "owner" if name in self.admins else "guest"
-        return "owner" if name == next(iter(self.store.load()), None) else "guest"
+        # a self-registered account is never "the first account", even if it ends up first in the file
+        first = next((n for n, u in self.store.load().items() if not u.get("signup")), None)
+        return "owner" if name == first else "guest"
 
     def _with_role(self, user: dict) -> dict:
         return {**user, "role": self.role_of(user["name"])}
@@ -300,6 +342,55 @@ class AuthManager:
         if not tries:
             self._failures.pop(key, None)
 
+    # ── signing up (auth.signup) ───────────────────────────────
+    def begin_signup(self, client: str) -> float:
+        """Count a sign-up from this address. Returns the seconds to wait (0 = go ahead)."""
+        limit, window = SIGNUP_LIMITS["local" if client in LOCAL else "remote"]
+        now = time.monotonic()
+        key = self._key(client)
+        if len(self._signups) > MAX_TRACKED:
+            for k in [k for k, d in self._signups.items() if not d or now - d[-1] > SIGNUP_LIMITS["remote"][1]]:
+                del self._signups[k]
+        tries = self._signups.setdefault(key, deque())
+        while tries and now - tries[0] > window:
+            tries.popleft()
+        if len(tries) >= limit:
+            return window - (now - tries[0])
+        tries.append(now)
+        return 0.0
+
+    def signup_problem(self, name: str, password: str) -> str | None:
+        """Quick checks before the slow hash. None = fine."""
+        if not NAME_RX.match(name):
+            return "ユーザー名は半角英数字と _ . - で 1〜32 文字にしてください。"
+        if len(password) < 8:
+            return "パスワードは 8 文字以上にしてください。"
+        reserved = {a.casefold() for a in self.admins} | {self.default_name.casefold()}
+        users = self.store.load()
+        if self.store.error:
+            return "いまは登録できません（アカウントのファイルを読めません）。"
+        if name.casefold() in reserved or any(n.casefold() == name.casefold() for n in users):
+            return "そのユーザー名はもう使われています。別の名前にしてください。"
+        if not any(self.role_of(n) == "owner" for n in users):
+            return "まだ受付前です（発表者のアカウントがありません）。"
+        return None
+
+    @staticmethod
+    def clean_display(text: str, fallback: str) -> str:
+        """The name on the invitation and above the figure: one line, no control characters."""
+        text = unicodedata.normalize("NFKC", text)
+        text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C")
+        text = " ".join(text.split())[:DISPLAY_LEN]
+        return text or fallback
+
+    def create_visitor(self, name: str, password: str, display: str) -> dict:
+        """Slow on purpose (PBKDF2): call it in a thread. Raises ValueError with a message for the page."""
+        problem = self.signup_problem(name, password)  # again: the file may have changed meanwhile
+        if problem:
+            raise ValueError(problem)
+        user = self.store.add_signup(name, password, self.clean_display(display, name), cap=SIGNUP_MAX)
+        return self._with_role(user)
+
     def check_password(self, name: str, password: str) -> dict | None:
         """Slow on purpose (PBKDF2): call it in a thread. Unknown names cost the same time."""
         user = self.store.get(name)
@@ -338,7 +429,8 @@ def cli(settings: "Settings", args) -> None:
     if args.action == "list":
         users = store.load()
         for u in users.values():
-            print(f"{u['name']:20} {'admin' if auth.role_of(u['name']) == 'owner' else 'visitor':8} {u.get('display') or ''}")
+            kind = "admin" if auth.role_of(u["name"]) == "owner" else "signup" if u.get("signup") else "visitor"
+            print(f"{u['name']:20} {kind:8} {u.get('display') or ''}")
         print(f"({len(users)} accounts in {store.path}; login {'on, protect=' + auth.protect if auth.enabled else 'off'};"
               f" admin = {'auth.admins ' + str(auth.admins) if auth.admins else 'the first account (auth.admins is empty)'})")
         missing = [a for a in auth.admins if a not in users]
@@ -377,7 +469,15 @@ def cli(settings: "Settings", args) -> None:
             return
         print("アカウントを作れませんでした。あとで: uv run python -m repogallery user add <名前>")
         return
+    if args.action == "purge":  # after the event: every account visitors made themselves
+        try:
+            print(f"removed {store.purge_signups()} self-registered accounts")
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
+        return
     name = args.name
+    if not name:
+        raise SystemExit(f"user {args.action} needs a name")
     if args.action == "remove":
         try:
             print("removed" if store.remove(name) else f"no account named {name}")

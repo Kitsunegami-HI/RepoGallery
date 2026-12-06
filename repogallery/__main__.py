@@ -33,7 +33,8 @@ def main(argv: list[str] | None = None) -> None:
     rem = sub.add_parser("remove", help="remove exhibits that were added (never touches gallery.yaml)")
     rem.add_argument("ids", nargs="*", help="exhibit ids (default: all added exhibits)")
     usr = sub.add_parser("user", help="login accounts (username + password, stored hashed in data/users.json)")
-    usr.add_argument("action", choices=["add", "passwd", "remove", "list", "ensure"])
+    usr.add_argument("action", choices=["add", "passwd", "remove", "list", "ensure", "purge"],
+                     help="purge = remove every account visitors made themselves (auth.signup)")
     usr.add_argument("name", nargs="?", help="username (add / passwd / remove)")
     usr.add_argument("--display", help="name the guide calls this person (add)")
     usr.add_argument("--guest", action="store_true",

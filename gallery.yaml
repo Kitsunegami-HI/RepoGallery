@@ -78,7 +78,8 @@ guide:
 #   uv run python -m repogallery user add <名字>                       会让你输入密码（不显示）
 #   uv run python -m repogallery user passwd <名字>                    改密码（旧的登录会失效）
 #   uv run python -m repogallery user add <名字> --display 審査員          参观者账号（不在 admins 里的都是参观者）
-#   uv run python -m repogallery user list                             看谁是 admin、谁是参观者
+#   uv run python -m repogallery user list                             看谁是 admin、谁是参观者（signup = 访客自己注册的）
+#   uv run python -m repogallery user purge                            删掉所有访客自己注册的账号（活动结束后）
 # 还没有账号时：start.cmd 会先让你创建；直接起服务器则像 ハンズオン 一样用 secrets.token_urlsafe(24)
 # 生成一个强密码，只在服务器窗口里显示一次。
 # 登录后去哪里：admin（发表者）直接进入发表模式，可用控制台和现场添加；其他账号进入展示（参观）模式。
@@ -88,6 +89,8 @@ auth:
   admins: []                       # 发表者（admin）的账号名，例如 [kitsunegami]；空 = 第一个账号就是 admin
   username: kitsunegami            # 还没有账号时自动创建的第一个账号名（admins 不空时用 admins 的第一个）
   session_hours: 12                # 登录保持多久（小时）
+  signup: true                     # 登录页多一个「はじめての方」：访客当场自己注册（只会是参观者，绝不会成为 admin）。
+                                   # /login.html?signup=1 直接打开注册表单（可做成二维码）。false = 只能用 user add 发账号
 
 # ── 现场添加展品（发表时「当场把仓库变成展品」）──────────────────
 # 开着登录时只有作者账号能添加/重置；不开登录时只接受本机浏览器（不开登录又要公开到网上时请关掉）。加进来的仓库记在 data/added.json，

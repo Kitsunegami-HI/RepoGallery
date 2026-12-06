@@ -64,6 +64,10 @@ scripts\start.cmd
   - 只有 admin 能用发表模式、控制台、现场添加/重置。参观者打开发表模式的网址会回到展示模式，并收到提示。
   - admin 想逛展示模式时打开 `/?mode=exhibition`，右上角有「発表モードへ」可以回去。
   - `users.json` 里各账号原来存的 role 不再使用，`--guest` 也只为兼容旧脚本保留。
+- **访客当场自助注册**（`auth.signup: true`）：登录页下面有「はじめての方はこちら」，填名字（邀请函的抬头）、用户名和密码就建好一个参观者账号并直接入馆。`/login.html?signup=1` 直接打开注册表单，适合做成二维码放在投影上。
+  - 自己注册的账号永远是参观者：不会因为排在第一个就变成 admin，`auth.admins` 里的名字和 `auth.username` 也不能被注册。
+  - 防滥用：同一地址 10 分钟内最多注册 30 个（会场 Wi-Fi 下大家共用一个地址，所以放得比较宽），总共最多 300 个。
+  - 账号就存在服务器的 `data/users.json`（在 Colab 上就是那台运行时）。活动后 `user purge` 一次删掉所有自己注册的账号，你发的账号不受影响。
 - 想让访客不登录就能参观、只保护发表者功能时，把 `auth.protect` 改成 `owner`（展示模式右上角会出现「発表者ログイン」）。
 - 登录后琴葉会认出你：发表者进来时她说「おかえり」，参观者则会被叫名字。
 
@@ -71,7 +75,8 @@ scripts\start.cmd
 uv run python -m repogallery user add <名字>                          # 第一个账号 = admin（输入密码，不显示）
 uv run python -m repogallery user add judge --display 審査員           # 之后的账号是参观者（不在 admins 里）
 uv run python -m repogallery user passwd <名字>                       # 改密码
-uv run python -m repogallery user list                                # 谁是 admin、谁是参观者
+uv run python -m repogallery user list                                # 谁是 admin、谁是参观者、谁是自己注册的
+uv run python -m repogallery user purge                               # 删掉访客自己注册的账号
 ```
 
 还没有账号时：`start.cmd` 会先让你创建；直接起服务器则像 ハンズオン 一样用 `secrets.token_urlsafe(24)` 生成密码，只在服务器窗口显示一次。

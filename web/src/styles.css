@@ -403,8 +403,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .login-input:focus { border-color: var(--lav); box-shadow: 0 0 0 3px rgba(168, 144, 216, 0.2); }
 .login-error { margin: 0; min-height: 1.4em; font-size: 14px; font-weight: 600; color: #c0392b; }
-.login-btn { justify-self: center; margin-top: 2px; }
+.login-btn { justify-self: center; margin-top: 2px; white-space: nowrap; }
+@media (max-width: 480px) { .login-btn { padding: 15px 34px; font-size: 18px; letter-spacing: 0.18em; text-indent: 0.18em; } }
 .login-visitor { display: inline-block; margin-top: 16px; font-size: 14px; }
+.login-form[hidden] { display: none; }
+.login-note { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); text-align: center; }
+.login-switch {
+  display: block; margin: 14px auto 0; padding: 4px 6px; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 700; color: #7a5ab8;
+}
+.login-switch:hover { text-decoration: underline; }
 
 .topbar > .topbar-right { display: flex; align-items: center; gap: 10px; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .user-chip {

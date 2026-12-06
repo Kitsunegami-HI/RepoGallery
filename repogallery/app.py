@@ -149,7 +149,7 @@ class AppState:
             "exhibits": [self.public_card(e) for e in self.gallery.items],
             "live_add": {"enabled": self.live.enabled, "reserve": self.live.reserve,
                          "pending": self.live.job.id if self.live.job and self.live.job.running else None},
-            "auth": {"enabled": self.auth.enabled, "protect": self.auth.protect},
+            "auth": {"enabled": self.auth.enabled, "protect": self.auth.protect, "signup": self.auth.signup},
             "profile": self.profile.public(),
             "presence": self.presence.public(),
         }
@@ -213,7 +213,7 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
     @app.get("/api/me")
     async def me(request: Request) -> dict:
         s = state.settings
-        return {"auth": {"enabled": state.auth.enabled, "protect": state.auth.protect},
+        return {"auth": {"enabled": state.auth.enabled, "protect": state.auth.protect, "signup": state.auth.signup},
                 "user": state.auth.user_from(request.cookies),
                 "site": {"title": s.site.get("title", "RepoGallery"), "subtitle": s.site.get("subtitle", "")}}
 
@@ -246,6 +246,46 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
             return JSONResponse({"error": "ユーザー名またはパスワードが違います。"}, status_code=401)
         auth.attempt_succeeded(client)
         log.info("login: %s", user["name"])
+        response = JSONResponse({"ok": True, "user": public_user(user)})
+        response.set_cookie(COOKIE, auth.issue(user), max_age=int(auth.ttl), path="/", httponly=True,
+                            samesite="lax", secure=request.url.scheme == "https")
+        return response
+
+    @app.post("/api/signup")
+    async def signup(request: Request) -> JSONResponse:
+        """A visitor makes their own account (auth.signup) and is signed in with it. Always a visitor."""
+        auth = state.auth
+        if not auth.signup:
+            return JSONResponse({"error": "この会場ではその場での登録を受け付けていません。"}, status_code=404)
+        if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        client = request.client.host if request.client else "?"
+        wait = auth.begin_signup(client)
+        if wait:
+            when = f"{int(wait) + 1}秒" if wait < 60 else f"{int(wait // 60) + 1}分"
+            return JSONResponse({"error": f"登録が集中しています。{when}ほど待ってからもう一度試してください。"}, status_code=429)
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        name = str(body.get("username") or "").strip()[:64]
+        password = str(body.get("password") or "")[:256]
+        display = str(body.get("display") or "")[:200]
+        problem = auth.signup_problem(name, password)
+        if problem:
+            return JSONResponse({"error": problem}, status_code=400)
+        try:  # a crowd signing up after the URL goes on screen: wait a little for a hash slot
+            await asyncio.wait_for(hash_slots.acquire(), timeout=8)
+        except asyncio.TimeoutError:
+            return JSONResponse({"error": "混み合っています。数秒待ってからもう一度試してください。"}, status_code=429)
+        try:
+            user = await asyncio.to_thread(auth.create_visitor, name, password, display)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        finally:
+            hash_slots.release()
+        log.info("signup: %s", user["name"])
         response = JSONResponse({"ok": True, "user": public_user(user)})
         response.set_cookie(COOKIE, auth.issue(user), max_age=int(auth.ttl), path="/", httponly=True,
                             samesite="lax", secure=request.url.scheme == "https")

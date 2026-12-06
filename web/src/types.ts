@@ -15,7 +15,7 @@ export interface GalleryPayload {
   exhibits: ExhibitCard[]
   /** Live add: empty frames kept in the hall for repositories added on stage. */
   live_add?: { enabled: boolean, reserve: number, pending?: string | null }
-  auth?: { enabled: boolean, protect: 'site' | 'owner' }
+  auth?: { enabled: boolean, protect: 'site' | 'owner', signup?: boolean }
   /** The director (the author): entrance staff panel + info card (profile.yaml). */
   profile?: ProfileInfo | null
   /** Visitors see each other in the hall (/ws/presence). */
@@ -61,7 +61,7 @@ export interface UserInfo { name: string, display: string, role: 'owner' | 'gues
 
 /** GET /api/me */
 export interface Me {
-  auth: { enabled: boolean, protect: 'site' | 'owner' }
+  auth: { enabled: boolean, protect: 'site' | 'owner', signup?: boolean }
   user: UserInfo | null
   site: { title: string, subtitle: string }
 }

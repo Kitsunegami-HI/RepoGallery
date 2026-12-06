@@ -103,7 +103,8 @@ users = a.store.load()
 keys = sorted({p.get("api_key_env") for p in s.section("providers").values() if isinstance(p, dict) and p.get("api_key_env")})
 print(json.dumps({
     "auth": {"enabled": a.enabled, "protect": a.protect, "username": a.default_name, "users": list(users),
-             "owners": [n for n in users if a.role_of(n) == "owner"], "unreadable": bool(a.store.error)},
+             "owners": [n for n in users if a.role_of(n) == "owner"], "unreadable": bool(a.store.error),
+             "signup": a.signup},
     "port": int(s.server.get("port", 8770)),
     "keys": {k: bool(s.secret(k)) for k in keys},
     "llm": {"model": s.provider("llm").get("model"), "key_env": s.provider("llm").get("api_key_env"),
@@ -413,6 +414,8 @@ def start(port: int | None = None, public: bool = True) -> str | None:
             raise RuntimeError("ログインが有効で発表者（admin）のアカウントがある状態でないと公開しません（setup() を確認）")
         if auth["protect"] == "owner":
             _say("  ! auth.protect が owner: 展示モードはログインなしで誰でも使えます（LLM / TTS の利用料に注意）")
+        if auth.get("signup"):
+            _say("  ✓ 来館登録: 来場者はログイン画面でその場でアカウントを作れます（参観者のみ。gallery.yaml の auth.signup）")
     STATE.mkdir(parents=True, exist_ok=True)
     _step("サーバーを起動")
     with open(SERVER_LOG, "w", encoding="utf-8") as log:
@@ -444,15 +447,18 @@ def start(port: int | None = None, public: bool = True) -> str | None:
     (STATE / "tunnel.pid").write_text(str(proc.pid))
     (STATE / "url").write_text(url)
     reachable = tunnel.wait_public(url)
-    _show(url, reachable)
+    _show(url, reachable, bool(info["auth"].get("signup")))
     return url
 
 
-def _show(url: str, reachable: bool) -> None:
+def _show(url: str, reachable: bool, signup: bool = False) -> None:
     p = tunnel.pages(url)
     rows = [("ステージ（プロジェクターに映す PC・F11 で全画面）", p["stage"]),
             ("発表者コンソール（スマホ）", p["console"]),
             ("展示モード（来場者・ゲスト）", p["exhibition"])]
+    register = f"{url.rstrip('/')}/login.html?signup=1"
+    if signup:
+        rows.append(("来館登録（来場者がその場でアカウントを作る）", register))
     note = "" if reachable else "※ まだ外から届きません。数十秒後に開いてみてください。"
     try:
         from IPython import get_ipython
@@ -460,11 +466,16 @@ def _show(url: str, reachable: bool) -> None:
 
         if get_ipython() is None:
             raise ImportError
-        qr = ""
+        qr = visitor_qr = ""
         try:
             import segno
 
-            qr = f'<img alt="QR" style="image-rendering:pixelated" src="{segno.make(p["console"], error="m").png_data_uri(scale=5, border=2)}">'
+            def img(href: str) -> str:
+                return f'<img alt="QR" style="image-rendering:pixelated" src="{segno.make(href, error="m").png_data_uri(scale=5, border=2)}">'
+
+            qr = img(p["console"])
+            if signup:
+                visitor_qr = f'<p>来場者の来館登録はこの QR から（スライドに貼っても使えます）:</p>{img(register)}'
         except ImportError:
             pass
         links = "".join(f'<tr><td style="padding:4px 12px 4px 0">{label}</td>'
@@ -472,7 +483,7 @@ def _show(url: str, reachable: bool) -> None:
                         for label, href in rows)
         display(HTML(f'<div style="font-size:15px"><table>{links}</table>'
                      f'<p>どちらも発表者（admin）アカウントでログインします（トップページを開いても発表モードになります）。スマホはこの QR から:</p>{qr}'
-                     f'<p style="color:#b45309">{note}</p></div>'))
+                     f'{visitor_qr}<p style="color:#b45309">{note}</p></div>'))
         return
     except ImportError:
         pass
