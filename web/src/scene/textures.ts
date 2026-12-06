@@ -48,20 +48,20 @@ function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxW: number): s
   return `${t}…`
 }
 
-/** Concentric rings on warm marble, used as floor albedo. */
+/** Concentric gold rings on black polished stone, used as floor albedo. */
 export function floorTexture(): THREE.CanvasTexture {
   const S = 2048
   const [c, ctx] = canvas(S, S)
   const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2)
-  g.addColorStop(0, '#e9d6c4')
-  g.addColorStop(0.55, '#d8bfaa')
-  g.addColorStop(1, '#c4a48c')
+  g.addColorStop(0, '#2b2632')
+  g.addColorStop(0.55, '#1f1b25')
+  g.addColorStop(1, '#15121a')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, S, S)
   // soft marble veins
-  ctx.globalAlpha = 0.05
+  ctx.globalAlpha = 0.07
   for (let i = 0; i < 70; i++) {
-    ctx.strokeStyle = i % 2 ? '#b89c8a' : '#ffffff'
+    ctx.strokeStyle = i % 2 ? '#4d4456' : '#000000'
     ctx.lineWidth = 1 + Math.random() * 3
     ctx.beginPath()
     let x = Math.random() * S
@@ -84,15 +84,15 @@ export function floorTexture(): THREE.CanvasTexture {
     ctx.arc(S / 2, S / 2, (rm / 10) * (S / 2), 0, Math.PI * 2)
     ctx.stroke()
   }
-  ring(1.2, 6, '#c9a24f', 0.55)
-  ring(1.35, 2, '#c9a24f', 0.4)
-  ring(3.2, 3, '#c9a24f', 0.35)
-  ring(5.4, 10, '#d8b4c8', 0.22)
-  ring(5.6, 2, '#c9a24f', 0.35)
-  ring(7.6, 3, '#c9a24f', 0.3)
-  ring(9.4, 18, '#cfa98e', 0.35)
+  ring(1.2, 6, '#c9a24f', 0.6)
+  ring(1.35, 2, '#c9a24f', 0.45)
+  ring(3.2, 3, '#c9a24f', 0.4)
+  ring(5.4, 10, '#5a4a68', 0.35)
+  ring(5.6, 2, '#c9a24f', 0.4)
+  ring(7.6, 3, '#c9a24f', 0.35)
+  ring(9.4, 18, '#0c0a0f', 0.5)
   // star rosette in the centre
-  ctx.globalAlpha = 0.28
+  ctx.globalAlpha = 0.34
   ctx.fillStyle = '#c9a24f'
   ctx.translate(S / 2, S / 2)
   for (let i = 0; i < 16; i++) {

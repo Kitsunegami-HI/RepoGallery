@@ -129,7 +129,7 @@ danmaku:
 modes:
   exhibition:                      # 展示模式：观众自由逛
     prompt_file: prompts/exhibition.ja.md
-    mic: ptt                       # ptt=按住/切换说话 | off
+    mic: ptt                       # ptt=麦克风按钮：点一下说完自动发送 / 长按松开发送 | off
     greet_on_enter: true
     invitation: true               # 入场先拆一封邀请函（卡面的墨流し图案按账号名生成，每人一张）；false = 普通入场画面
   presentation:                    # 发表模式：按剧本走，台词当场由 AI 生成

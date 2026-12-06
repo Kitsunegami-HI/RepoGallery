@@ -1,18 +1,20 @@
-// The rotunda: cream walls with pilasters, glowing dome with a skylight, glossy ring floor,
-// soft light shaft, dust motes and the global lights.
+// The rotunda after dark, like most galleries: charcoal walls with pilasters, a dark dome with a
+// faint skylight, black polished stone with gold rings, low ambient light — the works and the guide
+// carry their own spotlights. Plus the light shaft, dust motes and the global lights.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { HALL, type Layout, polar } from './layout'
 import { dotTexture, floorTexture } from './textures'
 
 export const PALETTE = {
-  wall: new THREE.Color('#e3c9b8'),
-  wainscot: new THREE.Color('#a9806a'),
+  wall: new THREE.Color('#25202c'),
+  wainscot: new THREE.Color('#141118'),
+  pilaster: new THREE.Color('#2e2836'),
   gold: new THREE.Color('#d6aa4f'),
   walnut: new THREE.Color('#6b4630'),
-  lavender: new THREE.Color('#cdbbe8'),
-  peach: new THREE.Color('#ffd2b8'),
-  sky: new THREE.Color('#fff6e0'),
+  domeRim: new THREE.Color('#121016'),
+  domeMid: new THREE.Color('#1b1723'),
+  sky: new THREE.Color('#5a5274'),
 }
 
 export interface Hall {
@@ -32,9 +34,9 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
   const pmrem = new THREE.PMREMGenerator(renderer)
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
   scene.environment = envTex
-  scene.environmentIntensity = 0.55
+  scene.environmentIntensity = 0.22
   pmrem.dispose()
-  scene.background = new THREE.Color('#dcc3b3')
+  scene.background = new THREE.Color('#0b0a0e')
 
   const R = HALL.radius
   const H = HALL.wallHeight
@@ -45,7 +47,7 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
   const floorMap = floorTexture()
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(R, 96),
-    new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.16, metalness: 0.0, envMapIntensity: 1.1 }),
+    new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.13, metalness: 0.0, envMapIntensity: 0.9 }),
   )
   floor.rotation.x = -Math.PI / 2
   floor.name = 'floor'
@@ -81,7 +83,7 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
   const n = layout.pilasterAngles.length
   const shaftGeo = new THREE.BoxGeometry(0.34, H - 0.4, 0.16)
   const capGeo = new THREE.BoxGeometry(0.5, 0.16, 0.24)
-  const shafts = new THREE.InstancedMesh(shaftGeo, new THREE.MeshStandardMaterial({ color: '#f3e6d8', roughness: 0.7 }), n)
+  const shafts = new THREE.InstancedMesh(shaftGeo, new THREE.MeshStandardMaterial({ color: PALETTE.pilaster, roughness: 0.62 }), n)
   const caps = new THREE.InstancedMesh(capGeo, goldMaterial, n * 2)
   const m4 = new THREE.Matrix4()
   const q = new THREE.Quaternion()
@@ -97,12 +99,12 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
   })
   group.add(shafts, caps)
 
-  // Dome: shader gradient with ribs and a bright skylight (self-lit, keeps the hall bright).
+  // Dome: dark shader gradient with gold ribs and a faint skylight (self-lit).
   const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: {
-      uRim: { value: PALETTE.peach.clone() },
-      uMid: { value: PALETTE.lavender.clone() },
+      uRim: { value: PALETTE.domeRim.clone() },
+      uMid: { value: PALETTE.domeMid.clone() },
       uTop: { value: PALETTE.sky.clone() },
       uGold: { value: PALETTE.gold.clone() },
       uTime: { value: 0 },
@@ -125,11 +127,11 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
         float rib = abs(sin(ang * 8.0));
         float ribLine = smoothstep(0.035, 0.0, 1.0 - rib) * smoothstep(0.92, 0.2, h);
         float band = smoothstep(0.012, 0.0, abs(fract(h * 5.0) - 0.5) - 0.48) * step(h, 0.85);
-        col = mix(col, uGold, (ribLine + band) * 0.45);
+        col = mix(col, uGold * 0.55, (ribLine + band) * 0.4);
         // skylight
         float sky = smoothstep(0.86, 0.97, h);
         float shimmer = 0.04 * sin(uTime * 0.6 + ang * 3.0);
-        col = mix(col, uTop * 1.25, sky + shimmer * sky);
+        col = mix(col, uTop, sky + shimmer * sky);
         col *= 0.92 + 0.12 * h;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -147,7 +149,7 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
-    uniforms: { uColor: { value: new THREE.Color('#fff1d6') }, uTime: { value: 0 } },
+    uniforms: { uColor: { value: new THREE.Color('#ffe8c2') }, uTime: { value: 0 } },
     vertexShader: /* glsl */`
       varying float vH; varying vec3 vN; varying vec3 vView;
       void main() {
@@ -162,7 +164,7 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
       varying float vH; varying vec3 vN; varying vec3 vView;
       void main() {
         float edge = pow(abs(dot(vN, vView)), 1.6);
-        float a = edge * smoothstep(0.0, 0.9, vH) * 0.07 * (0.9 + 0.1 * sin(uTime * 0.7));
+        float a = edge * smoothstep(0.0, 0.9, vH) * 0.05 * (0.9 + 0.1 * sin(uTime * 0.7));
         gl_FragColor = vec4(uColor, a);
       }`,
   })
@@ -170,13 +172,14 @@ export function createHall(scene: THREE.Scene, renderer: THREE.WebGLRenderer, la
   shaft.position.y = (H + 3.6) / 2
   group.add(shaft)
 
-  // Lights: pastel ambient, one soft key from the skylight (no shadows; contact shadows are faked).
-  const hemi = new THREE.HemisphereLight(new THREE.Color('#efe6ff'), new THREE.Color('#ffd9c2'), 1.15)
+  // Lights: low cool ambient and a dim key from the skylight (no shadows; contact shadows are faked).
+  // The spotlights on the works and on the guide do the rest.
+  const hemi = new THREE.HemisphereLight(new THREE.Color('#8f88b8'), new THREE.Color('#2a2230'), 0.5)
   group.add(hemi)
-  const key = new THREE.DirectionalLight(new THREE.Color('#fff2dc'), 1.25)
+  const key = new THREE.DirectionalLight(new THREE.Color('#d9d2ff'), 0.32)
   key.position.set(1.5, 12, 3)
   group.add(key)
-  const warm = new THREE.PointLight(new THREE.Color('#ffc99a'), 26, 0, 2)
+  const warm = new THREE.PointLight(new THREE.Color('#ffc99a'), 9, 0, 2)
   warm.position.set(0, 5.2, 0)
   group.add(warm)
 

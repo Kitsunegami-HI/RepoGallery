@@ -66,8 +66,8 @@ export function createExhibits(scene: THREE.Scene, cards: ExhibitCard[], slots: 
   scene.add(group)
 
   const walnut = new THREE.MeshStandardMaterial({ color: '#5e3b27', roughness: 0.45, metalness: 0.05 })
-  const liner = new THREE.MeshStandardMaterial({ color: '#f6eddc', roughness: 0.9 })
-  const marble = new THREE.MeshStandardMaterial({ color: '#fbf6ee', roughness: 0.25, envMapIntensity: 1.2 })
+  const liner = new THREE.MeshStandardMaterial({ color: '#ece2cf', roughness: 0.9 })
+  const marble = new THREE.MeshStandardMaterial({ color: '#1d1a22', roughness: 0.2, envMapIntensity: 1.0 }) // black plinths
   const poolTex = blobTexture('rgba(255,236,200,1)', 'rgba(255,236,200,0)')
   const shared = new Set<unknown>([walnut, liner, marble, poolTex, gold])
   let emptyCover: THREE.Texture | null = null

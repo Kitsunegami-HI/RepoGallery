@@ -40,6 +40,9 @@ export class CameraRig {
   private right = new THREE.Vector3()
   /** 0 disables idle drift / parallax (e.g. stage mode wants steadier framing). */
   driftScale = 1
+  /** Turn the view this much to the left (radians): on a narrow screen the guide, who stands at the
+   *  left of every 16:9 shot, and the work stay in frame. */
+  lookShift = 0
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera
@@ -143,6 +146,7 @@ export class CameraRig {
     this.camera.position.y += (Math.sin(time * 0.23) * 0.05 - this.pointerSmooth.y * 0.08) * d
     this.tmp.addScaledVector(this.right, sway * d * 0.25)
     this.tmp.y += Math.sin(time * 0.31) * 0.02 * d
+    if (this.lookShift) this.tmp.addScaledVector(this.right, -Math.tan(this.lookShift) * this.tmp.distanceTo(this.camera.position))
     this.camera.lookAt(this.tmp)
   }
 }

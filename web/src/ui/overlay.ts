@@ -58,6 +58,7 @@ export class Overlay {
   private subText!: HTMLElement
   private subTimer = 0
   private listening!: HTMLElement
+  private listeningText!: HTMLElement
   private listeningLevel!: HTMLElement
   private toastEl!: HTMLElement
   private toastTimer = 0
@@ -186,7 +187,8 @@ export class Overlay {
     this.root.appendChild(this.subWrap)
 
     this.listeningLevel = h('span', { class: 'listen-level' })
-    this.listening = h('div', { class: 'listening' }, h('span', { class: 'rec-dot' }), h('span', { text: '聞いています…' }), this.listeningLevel)
+    this.listeningText = h('span', { class: 'listen-text', text: '聞いています…' })
+    this.listening = h('div', { class: 'listening' }, h('span', { class: 'rec-dot' }), this.listeningText, this.listeningLevel)
     this.root.appendChild(this.listening)
 
     this.toastEl = h('div', { class: 'toast' })
@@ -250,9 +252,17 @@ export class Overlay {
     return this.subWrap.classList.contains('visible') ? this.subText.textContent ?? '' : ''
   }
 
-  setRecording(on: boolean): void {
+  /** `auto`: tap to talk — listening until the visitor stops speaking (a second tap sends at once). */
+  setRecording(on: boolean, auto = false): void {
     this.listening.classList.toggle('on', on)
+    this.listening.classList.toggle('auto', on && auto)
     this.mic?.classList.toggle('on', on)
+    this.mic?.classList.toggle('auto', on && auto)
+    if (on) {
+      this.listeningText.textContent = auto
+        ? (this.mode === 'exhibition' ? '聞いています…話し終わると自動で送ります' : '聞いています…')
+        : '聞いています…'
+    }
   }
 
   setLevel(v: number): void {
@@ -443,7 +453,7 @@ export class Overlay {
     this.input.addEventListener('keyup', e => e.stopPropagation())
     const pttEnabled = this.g.modes.exhibition.mic !== 'off'
     if (pttEnabled) {
-      this.mic = h('button', { class: 'mic', title: '押している間だけ話せます（Space）' },
+      this.mic = h('button', { 'class': 'mic', 'title': 'タップ：話し終わると自動で送信／長押し：押している間だけ（Space キーも同じ）', 'aria-label': 'マイク（タップで話す・長押しで押している間だけ）' },
         h('span', { class: 'mic-ring' }),
         micIcon(),
       ) as HTMLButtonElement

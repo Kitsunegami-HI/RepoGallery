@@ -1,6 +1,8 @@
-// Push-to-talk microphone capture -> 16 kHz mono 16-bit WAV.
+// Microphone capture -> 16 kHz mono 16-bit WAV. Push to talk (start/stop), or tap to talk:
+// autoStop() reports when the speaker has finished (endpoint.ts), judged from the first block.
 import type { Recorder } from '../contracts'
 
+import { Endpointer } from './endpoint'
 import { concatFloat32, encodeWAV, resample } from './wav'
 
 const TARGET_RATE = 16000
@@ -67,6 +69,9 @@ class MicRecorder implements Recorder {
   private _recording = false
   private lvl = 0
   private maxBlockRms = 0
+  private endpoint = new Endpointer()
+  private onAuto: ((reason: 'end' | 'no-speech') => void) | null = null
+  private ended: 'end' | 'no-speech' | null = null
 
   get recording(): boolean {
     return this._recording
@@ -113,6 +118,9 @@ class MicRecorder implements Recorder {
     this.cancelled = false
     this.lvl = 0
     this.maxBlockRms = 0
+    this.endpoint = new Endpointer()
+    this.onAuto = null
+    this.ended = null
     this.starting = this.doStart().finally(() => {
       this.starting = null
     })
@@ -173,6 +181,20 @@ class MicRecorder implements Recorder {
       this.maxBlockRms = rms
     const target = Math.min(1, rms * 6)
     this.lvl = target > this.lvl ? target : this.lvl * 0.7 + target * 0.3
+    const ev = this.endpoint.push(rms, (pcm.length / (this.ctx?.sampleRate ?? 48000)) * 1000)
+    if (ev !== 'none') {
+      this.ended = ev
+      const cb = this.onAuto
+      this.onAuto = null
+      if (cb) queueMicrotask(() => cb(ev))
+    }
+  }
+
+  autoStop(cb: (reason: 'end' | 'no-speech') => void): void {
+    if (!this._recording) return
+    const ended = this.ended
+    if (ended) queueMicrotask(() => cb(ended)) // already decided (e.g. while the button was still held)
+    else this.onAuto = cb
   }
 
   async stop(): Promise<ArrayBuffer | null> {
@@ -221,6 +243,7 @@ class MicRecorder implements Recorder {
     this.session = null
     this._recording = false
     this.lvl = 0
+    this.onAuto = null
     if (!s)
       return
     try {

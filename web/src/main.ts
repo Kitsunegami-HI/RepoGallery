@@ -292,34 +292,68 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     session.visit(id)
   }
 
-  let pttActive = false
+  // The mic button (and Space): hold = talk while held, release sends. A tap (released within
+  // HOLD_MS, or before the mic even opened) = keep listening and send once she hears you finish;
+  // a second tap sends at once.
+  const HOLD_MS = 350
+  let listen: 'off' | 'opening' | 'hold' | 'auto' = 'off'
+  let pressing = false
+  let pressAt = 0
+
   async function pttStart(): Promise<void> {
-    if (!recorder || pttActive || !entered) return
-    pttActive = true
+    if (!recorder || !entered) return
+    if (listen === 'auto') { // second tap: that's all
+      void finishListening('tap')
+      return
+    }
+    if (listen !== 'off') return
+    listen = 'opening'
+    pressing = true
+    pressAt = performance.now()
     if (busy()) interrupt()
     try {
       await recorder.start()
     }
     catch (e) {
       console.warn('[ptt]', e)
-      pttActive = false
+      listen = 'off'
       overlay.toast('マイクを使えませんでした（ブラウザの許可を確認してください）')
       return
     }
-    if (!pttActive) { // released while the mic was opening
-      recorder.cancel()
-      return
+    if (listen !== 'opening') return
+    if (pressing) {
+      listen = 'hold'
+      overlay.setRecording(true)
     }
-    overlay.setRecording(true)
+    else {
+      listenUntilDone() // tapped and let go while the mic was opening (e.g. the permission prompt)
+    }
   }
 
-  async function pttEnd(): Promise<void> {
-    if (!pttActive) return
-    pttActive = false
-    if (!recorder?.recording) return
+  function pttEnd(): void {
+    if (!pressing) return
+    pressing = false
+    if (listen === 'hold') {
+      if (performance.now() - pressAt < HOLD_MS) listenUntilDone()
+      else void finishListening('release')
+    }
+    // 'opening': decided when the mic is open
+  }
+
+  function listenUntilDone(): void {
+    if (!recorder) return
+    listen = 'auto'
+    overlay.setRecording(true, true)
+    if (recorder.autoStop) recorder.autoStop(reason => { if (listen === 'auto') void finishListening(reason) })
+  }
+
+  async function finishListening(reason: 'release' | 'tap' | 'end' | 'no-speech'): Promise<void> {
+    listen = 'off'
     overlay.setRecording(false)
+    if (!recorder?.recording) return
     const wav = await recorder.stop()
     if (wav) session.sendAudio(wav)
+    else if (reason === 'no-speech') overlay.toast('聞き取れませんでした。もう一度マイクをタップして話してね', 2800)
     else overlay.toast('短すぎたみたい…もう少し長めに話してね', 2400)
   }
 

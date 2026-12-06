@@ -10,6 +10,7 @@ import { createHall, type Hall } from './hall'
 import { computeLayout, HALL, isReserved, type Layout, renameSlot, RESERVED_PREFIX, type Station } from './layout'
 import { createProfilePanel, PROFILE_ID, profileStation, type ProfilePanel } from './profile'
 import { CameraRig } from './rig'
+import { blobTexture } from './textures'
 
 export interface StageOptions {
   interactive: boolean
@@ -32,6 +33,13 @@ export class Stage {
   private sparkles = new Sparkles()
   private shadow = contactShadow()
   private faceLight: THREE.DirectionalLight
+  /** The guide's own spotlight and the pool of light at her feet: she stands out in the dark hall. */
+  private guideLight = new THREE.SpotLight(new THREE.Color('#fff1de'), 0, 0, 0.36, 0.85, 2)
+  private guidePool = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 2.6),
+    new THREE.MeshBasicMaterial({ map: blobTexture('rgba(255,236,206,1)', 'rgba(255,236,206,0)'), transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.32 }),
+  )
   private avatar: AvatarHandle | null = null
   private _focus: string | null = null
   private time = 0
@@ -70,8 +78,11 @@ export class Stage {
     this.scene.add(this.ghosts.group)
 
     // Soft light that follows the camera so the guide's face is lit at every station.
-    this.faceLight = new THREE.DirectionalLight(new THREE.Color('#fff4ea'), 0.85)
+    this.faceLight = new THREE.DirectionalLight(new THREE.Color('#fff4ea'), 0.95)
     this.scene.add(this.faceLight, this.faceLight.target)
+    this.guidePool.rotation.x = -Math.PI / 2
+    this.guidePool.visible = false
+    this.scene.add(this.guideLight, this.guideLight.target, this.guidePool)
 
     this.rig.jumpTo(this.layout.establishing)
     this.resize()
@@ -90,6 +101,8 @@ export class Stage {
     this.avatar = avatar
     this.scene.add(avatar.root)
     this.shadow.visible = true
+    this.guideLight.intensity = 46
+    this.guidePool.visible = true
     const st = this.station(this._focus)!
     avatar.root.position.copy(st.guideSpot)
     avatar.faceTowards(st.camera.position, true)
@@ -205,6 +218,11 @@ export class Stage {
     const a = this.avatar
     if (a) {
       this.shadow.position.set(a.root.position.x, 0.015, a.root.position.z)
+      this.guidePool.position.set(a.root.position.x, 0.013, a.root.position.z)
+      // from above and a little towards the camera, so the face is lit and the light falls on the floor around her
+      this.guideLight.position.set(a.root.position.x, 5.6, a.root.position.z)
+        .lerp(new THREE.Vector3(this.camera.position.x, 5.6, this.camera.position.z), 0.22)
+      this.guideLight.target.position.set(a.root.position.x, 0.9, a.root.position.z)
       a.update(dt, this.camera)
       a.getHeadPosition(this.head)
     }
@@ -260,7 +278,10 @@ export class Stage {
     // keep the horizontal framing of a 16:9 40° view on narrow screens
     const hHalf = Math.atan(Math.tan(THREE.MathUtils.degToRad(20)) * (16 / 9))
     const vFov = aspect < 16 / 9 ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hHalf) / aspect)) : 40
-    this.camera.fov = Math.min(72, vFov)
+    // portrait phones: a little wider, and turned towards the guide (she stands at the left of every shot)
+    const narrow = THREE.MathUtils.clamp((1.1 - aspect) / 0.6, 0, 1)
+    this.camera.fov = Math.min(72 + 8 * narrow, vFov)
+    this.rig.lookShift = THREE.MathUtils.degToRad(9) * narrow
     this.camera.aspect = aspect
     this.camera.updateProjectionMatrix()
     this.hall.resize(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y, this.camera.fov)

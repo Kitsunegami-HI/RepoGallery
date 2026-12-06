@@ -7,8 +7,8 @@ import type { VisitorInfo } from '../types'
 import type { Station } from './layout'
 import { SERIF } from './textures'
 
-const COLORS = ['#6a58d6', '#3a7fca', '#2c9488', '#8752c4', '#c04f86', '#4a66cf'] // cool tones: they stand out in the warm hall
-const HOST_COLOR = '#b5862c'
+const COLORS = ['#9c8cff', '#6fb0ff', '#5fd2bf', '#c294ff', '#ff8fc4', '#8aa0ff'] // light cool tones: they glow in the dark hall
+const HOST_COLOR = '#f0c25e'
 const ENTRANCE = '\u0000entrance'
 const HALL_R = 9.1
 const MAX_DRAWN = 40

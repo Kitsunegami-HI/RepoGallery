@@ -74,4 +74,7 @@ export interface Recorder {
   cancel(): void
   /** Current input level 0..1 for a meter. */
   level(): number
+  /** Tap to talk: call back once the speaker has finished ('end'), or said nothing ('no-speech').
+   *  Judged from the start of this recording; stop() still has to be called to get the audio. */
+  autoStop?(cb: (reason: 'end' | 'no-speech') => void): void
 }
