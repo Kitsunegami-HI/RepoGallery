@@ -117,6 +117,15 @@ presence:
   on_stage: true                   # 发表模式的舞台也显示来馆者和人数（观众用手机登录就会出现在投影上）；舞台自己不算来馆者
   max_connections: 150             # 同时连接上限；超过的页面只是看不到别人，导览照常
 
+# ── 弹幕（访客当场发一句评论，从所有人的屏幕上慢慢飘过）──────────────────
+# 走 presence 的同一条连接，所以 presence.enabled 也要开着。只有已经入馆（拆完邀请函）的访客能发。
+danmaku:
+  enabled: true
+  on_stage: true                   # 发表模式的舞台也显示（还要 presence.on_stage 开着）。控制台的「弾幕」按钮或舞台上按 D 键随时关掉
+  max_chars: 40                    # 一条最多几个字
+  cooldown: 3                      # 同一个人两条之间至少隔几秒
+  blocked_words: []                # 含这些词（不分大小写）的评论不会发给别人，发的人自己照样看得到
+
 modes:
   exhibition:                      # 展示模式：观众自由逛
     prompt_file: prompts/exhibition.ja.md

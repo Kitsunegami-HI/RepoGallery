@@ -19,6 +19,8 @@ export interface ControllerDeps {
   onRecording?: (on: boolean) => void
   onInterrupt?: () => void
   onNotice?: (msg: string) => void
+  /** Comments drifting across the stage (danmaku.on_stage); the console and the D key turn them off. */
+  danmaku?: { readonly on: boolean, setOn(on: boolean): void } | null
 }
 
 export type AdvanceAction = 'stop-and-send' | 'record' | 'go' | 'none'
@@ -83,6 +85,11 @@ export class PresentationController {
       if (!this.enabled || e.repeat) return
       const t = e.target
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      if ((e.key === 'd' || e.key === 'D') && this.d.danmaku) {
+        e.preventDefault()
+        this.run('danmaku', undefined, undefined, !this.d.danmaku.on)
+        return
+      }
       const cmd = keyToCommand(e)
       if (!cmd) return
       e.preventDefault()
@@ -134,7 +141,7 @@ export class PresentationController {
     this.broadcast()
   }
 
-  run(cmd: 'advance' | 'prev' | 'interrupt' | 'goto' | 'go' | 'say' | 'add' | 'reset-added', index?: number, text?: string): void {
+  run(cmd: 'advance' | 'prev' | 'interrupt' | 'goto' | 'go' | 'say' | 'add' | 'reset-added' | 'danmaku', index?: number, text?: string, on?: boolean): void {
     switch (cmd) {
       case 'advance': void this.advance(); break
       case 'prev': this.d.session.cue('prev'); break
@@ -146,6 +153,12 @@ export class PresentationController {
       // live add from the console (outside a run-sheet beat), and the rehearsal reset
       case 'add': if (text?.trim()) this.d.session.addExhibit(text); break
       case 'reset-added': this.d.session.resetAdded(); break
+      case 'danmaku':
+        if (this.d.danmaku && typeof on === 'boolean') {
+          this.d.danmaku.setOn(on)
+          this.broadcast()
+        }
+        break
     }
   }
 
@@ -215,7 +228,7 @@ export class PresentationController {
       }
     }
     else if (msg.kind === 'cmd' && this.enabled) {
-      this.run(msg.cmd, msg.index, msg.text)
+      this.run(msg.cmd, msg.index, msg.text, msg.on)
     }
   }
 
@@ -230,6 +243,7 @@ export class PresentationController {
       subtitle: this.subtitle,
       mic: this.d.micEnabled && !!this.d.recorder,
       live: this.live,
+      danmaku: this.d.danmaku ? this.d.danmaku.on : null,
     }
     this.link.send(msg)
   }

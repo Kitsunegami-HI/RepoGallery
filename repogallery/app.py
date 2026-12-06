@@ -79,6 +79,7 @@ class AppState:
         self.auth = AuthManager(s)
         self.profile = Profile(s)
         self.presence.configure(s.section("presence"))
+        self.presence.configure_danmaku(s.section("danmaku"))
 
     def owner(self, user: dict | None, client_host: str | None, origin: str | None) -> bool:
         """May this connection use the owner's tools (presentation, live add, reload)?
@@ -152,6 +153,7 @@ class AppState:
             "auth": {"enabled": self.auth.enabled, "protect": self.auth.protect, "signup": self.auth.signup},
             "profile": self.profile.public(),
             "presence": self.presence.public(),
+            "danmaku": self.presence.danmaku_public(),
         }
 
 
@@ -368,7 +370,8 @@ def create_app(settings: Settings | None = None, open_pages: list[str] | None = 
         shown to the others is the account's display name, never something the page sends."""
         origin = ws.headers.get("origin")
         user = state.auth.user_from(ws.cookies)
-        if not origin_allowed(origin, ws.headers.get("host")) or not state.presence.enabled                 or (state.auth.enabled and state.auth.protect == "site" and user is None):
+        refuse = not origin_allowed(origin, ws.headers.get("host")) or not state.presence.enabled
+        if refuse or (state.auth.enabled and state.auth.protect == "site" and user is None):
             await ws.close(code=1008)
             return
         if state.presence.full:

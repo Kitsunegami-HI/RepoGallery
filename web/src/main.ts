@@ -12,6 +12,7 @@ import { Session } from './net/session'
 import { PresentationController } from './presentation/controller'
 import { Stage } from './scene/stage'
 import type { GalleryPayload, GuideStatus, Me, Mode } from './types'
+import { Danmaku } from './ui/danmaku'
 import { h } from './ui/dom'
 import { Overlay, type StatusView } from './ui/overlay'
 
@@ -79,6 +80,8 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
 
   // other visitors (gallery.yaml presence): the exhibition shows itself in the hall; the stage only watches
   let presence: PresenceSource | null = null
+  const commentsHere = !!gallery.presence?.enabled && !!gallery.danmaku?.enabled
+    && (mode === 'exhibition' || (!!gallery.danmaku.on_stage && !!gallery.presence.on_stage))
 
   const micMode = mode === 'presentation' ? gallery.modes.presentation.mic : gallery.modes.exhibition.mic
   let recorder: Recorder | null = null
@@ -126,12 +129,15 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
     onPttStart: () => void pttStart(),
     onPttEnd: () => void pttEnd(),
     onLogout: () => void logout(),
+    onComment: commentsHere && mode === 'exhibition' ? text => sendComment(text) : undefined,
   }, {
     // the exhibition opens with an invitation addressed to the signed-in visitor
     invitation: mode === 'exhibition' && gallery.modes.exhibition.invitation !== false
       ? { guest: me?.user ? (me.user.display || me.user.name) : null }
       : null,
   })
+  // comments drifting across (danmaku): visitors send and see them; the stage shows them when on_stage
+  const danmaku = commentsHere ? new Danmaku(overlay.root) : null
   // who is signed in (exhibition topbar; the projected stage stays clean)
   if (mode === 'exhibition' && me?.auth.enabled) overlay.setUser(me.user, me.auth.protect)
   if (notice) overlay.toast(notice)
@@ -222,6 +228,11 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
       onMove: (id, at) => stage.ghosts.move(id, at),
       onBusy: (id, on) => stage.ghosts.busy(id, on),
       onLeave: (id) => { stage.ghosts.leave(id); count() },
+      onSay: (c) => {
+        if (!entered) return // still at the invitation: nothing drifts over it
+        danmaku?.push({ text: c.text, host: c.host })
+        stage.ghosts.flash(c.id)
+      },
     }
     presence = mock
       ? mockVisitors(handlers, () => [null, ...stage.layout.slots.map(s => s.id).filter(id => !id.startsWith('__')), ...(gallery.profile ? ['profile'] : [])])
@@ -238,10 +249,18 @@ function run(app: HTMLElement, gallery: GalleryPayload, me: Me | null, notice: s
         onRecording: on => overlay.setRecording(on),
         onInterrupt: () => resetVoiceUi(),
         onNotice: msg => overlay.toast(msg),
+        danmaku,
       })
     : null
 
   // ── helpers ──
+  function sendComment(raw: string): boolean {
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, gallery.danmaku?.max_chars ?? 40)
+    if (!entered || !text || !presence?.say(text)) return false
+    danmaku?.push({ text, mine: true })
+    return true
+  }
+
   function busy(): boolean {
     return !!engine?.speaking || serverStatus !== 'idle'
   }

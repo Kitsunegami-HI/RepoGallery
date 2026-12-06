@@ -71,6 +71,7 @@ async function main(): Promise<void> {
     next: h('div', { class: 'p-next' }),
     status: h('span', { class: 'p-chip' }),
     rec: h('span', { class: 'p-chip p-rec' }),
+    danmaku: h('button', { class: 'p-chip p-dm', type: 'button', title: 'ステージに流れるコメント（弾幕）を表示／停止（ステージの D キーでも切り替え）' }),
     subtitle: h('div', { class: 'p-subtitle' }),
     list: h('ol', { class: 'p-list' }),
     advance: h('button', { class: 'p-btn p-btn-main' }, '進む'),
@@ -78,6 +79,9 @@ async function main(): Promise<void> {
     stop: h('button', { class: 'p-btn p-btn-stop' }, '■ 止める'),
   }
   el.advance.addEventListener('click', () => command('advance'))
+  el.danmaku.addEventListener('click', () => {
+    if (typeof last?.danmaku === 'boolean') send({ kind: 'cmd', cmd: 'danmaku', on: !last.danmaku })
+  })
   el.prev.addEventListener('click', () => command('prev'))
   el.stop.addEventListener('click', () => command('interrupt'))
 
@@ -127,7 +131,7 @@ async function main(): Promise<void> {
         h('div', { class: 'p-label', text: '次:' }), el.next,
       ),
       h('aside', { class: 'p-side' },
-        h('div', { class: 'p-state' }, el.status, el.rec),
+        h('div', { class: 'p-state' }, el.status, el.rec, el.danmaku),
         el.live,
         h('div', { class: 'p-label', text: '最新の字幕' }), el.subtitle,
         h('div', { class: 'p-label', text: '構成' }), el.list,
@@ -194,6 +198,9 @@ async function main(): Promise<void> {
     el.status.className = `p-chip st-${st}`
     el.rec.textContent = s?.recording ? '● 録音中' : 'マイク待機'
     el.rec.classList.toggle('on', !!s?.recording)
+    el.danmaku.style.display = typeof s?.danmaku === 'boolean' ? '' : 'none'
+    el.danmaku.textContent = s?.danmaku ? '弾幕: 表示中（タップで停止）' : '弾幕: 停止中（タップで表示）'
+    el.danmaku.classList.toggle('on', !!s?.danmaku)
     el.subtitle.textContent = s?.subtitle || '—'
 
     const act = advanceAction(show, !!s?.recording, s?.mic ?? micEnabled)

@@ -32,6 +32,7 @@ interface GalleryPayload {
   auth: { enabled: boolean; protect: 'site' | 'owner'; signup: boolean }
   profile: ProfileInfo | null                  // the director (author): entrance staff panel (profile.yaml)
   presence: { enabled: boolean; names: boolean; on_stage: boolean }  // visitors see each other (/ws/presence)
+  danmaku: { enabled: boolean; on_stage: boolean; max_chars: number; cooldown: number }  // comments (rides on /ws/presence)
 }
 
 interface ProfileInfo {
@@ -223,9 +224,10 @@ Every message carries `mid` (a random id); a page handles a `mid` once, so a mes
 over both paths runs once. `?link=relay` on either page turns its BroadcastChannel off (to try the
 relay inside one browser).
 
-- stage → console: `{kind:'state', show: ShowState|null, status, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: {id, repo, label, state:'working'|'done'|'failed'}|null}`
-- console → stage: `{kind:'cmd', cmd: 'advance'|'prev'|'interrupt'|'goto'|'go'|'say'|'add'|'reset-added', index?, text?}`
-  (`say` = typed presenter line, `go` = guide runs the beat alone, `add` = live add `text` as a repository)
+- stage → console: `{kind:'state', show: ShowState|null, status, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: {id, repo, label, state:'working'|'done'|'failed'}|null, danmaku?: boolean|null}` (`danmaku`: comments shown on the stage; null = this stage shows none)
+- console → stage: `{kind:'cmd', cmd: 'advance'|'prev'|'interrupt'|'goto'|'go'|'say'|'add'|'reset-added'|'danmaku', index?, text?, on?}`
+  (`say` = typed presenter line, `go` = guide runs the beat alone, `add` = live add `text` as a repository,
+  `danmaku` = show (`on: true`) or hide the comments on the stage; the `D` key on the stage toggles them too)
 - console → stage: `{kind:'hello'}` (every 2 s, and when the relay connects): the stage answers with its state
 - stage → stage: `{kind:'claim', id, at}` when a stage window starts obeying (and again when its relay
   reconnects): the window with the newest `at` keeps obeying, older ones stop.
@@ -246,6 +248,11 @@ Client → server (at most 40 messages per 10 s; others ignored):
   `null` for the entrance (`[A-Za-z0-9_.:-]{1,64}`). The first one makes the page visible.
 - `{type:'busy', on: boolean}` — its guide is thinking / speaking / listening (ignored while invisible;
   the page sends `false` only after 1.5 s of quiet).
+- `{type:'say', text: string}` — a comment (弾幕, `danmaku.enabled`). Ignored while invisible, when
+  `text` is over 400 characters, or sooner than `danmaku.cooldown` seconds after this page's last one.
+  The server drops control and format characters (bidi overrides too), collapses spaces and cuts it to
+  `danmaku.max_chars`; a line containing one of `danmaku.blocked_words` (case-insensitive) is not sent.
+  The sender is never echoed: its page shows its own line at once.
 
 Server → client:
 
@@ -255,6 +262,8 @@ interface VisitorInfo { id: string; no: number; name: string; host: boolean; at:
 
 - `{type:'hello', you, peers: VisitorInfo[]}` — on connect: everyone visible (not you).
 - `{type:'join', ...VisitorInfo}` / `{type:'move', id, at}` / `{type:'busy', id, on}` / `{type:'leave', id}`.
+- `{type:'say', id, name, host, text}` — another visitor's comment, to every connection (the stage and
+  pages still at the invitation too; they decide whether to show it).
 
 `name` is the account's display name (`"ゲスト"` without a login; `""` when `presence.show_names` is
 off); `host` = the admin's account. Neither comes from the page.

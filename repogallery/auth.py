@@ -378,7 +378,7 @@ class AuthManager:
     @staticmethod
     def clean_display(text: str, fallback: str) -> str:
         """The name on the invitation and above the figure: one line, no control characters."""
-        text = unicodedata.normalize("NFKC", text)
+        text = " ".join(unicodedata.normalize("NFKC", text).split())  # tabs and line breaks become spaces first
         text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C")
         text = " ".join(text.split())[:DISPLAY_LEN]
         return text or fallback

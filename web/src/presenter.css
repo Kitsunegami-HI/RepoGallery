@@ -55,6 +55,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .p-chip.st-speaking { background: rgba(239, 127, 152, 0.28); }
 .p-rec { color: var(--muted); }
 .p-rec.on { color: #fff; background: var(--red); animation: rec 1s ease-in-out infinite; }
+.p-dm { border: none; color: var(--muted); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.p-dm.on { color: #2a1f12; background: #e0b35c; }
 @keyframes rec { 50% { opacity: 0.65; } }
 .p-subtitle { margin-top: 6px; font-size: 17px; line-height: 1.6; min-height: 3.2em; padding: 10px 12px; background: #1b1620; border-radius: 10px; border: 1px solid var(--line); }
 .p-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; counter-reset: beat; }

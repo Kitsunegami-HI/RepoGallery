@@ -89,6 +89,12 @@ uv run python -m repogallery user purge                               # 删掉�
 发表模式的舞台也会显示来馆者和人数（`presence.on_stage`）：观众用手机登录进来，就会出现在投影里；舞台本身不会出现、也不算人数。
 只同步「在哪个展品前 / 是否在说话」，名字由服务器按登录账号填，页面改不了。设置在 `gallery.yaml` 的 `presence`。
 
+**弹幕**：左上角对话框的标签从「琴葉とおしゃべり」切到「コメント」，输入一句话发出去，它就会实时从**所有访客**的屏幕上从右往左慢慢飘过；自己发的带白框，館長的是金色，发的人在展厅里的人形会亮一下。
+- 一条最多 40 个字，同一个人两条之间至少隔 3 秒；控制字符（包括改变文字方向的字符）会被去掉。
+- 弹幕在面板下面一层飘过，不会盖住按钮和输入框；系统设置了「减少动态效果」时改成原地淡入淡出。
+- 发表模式的舞台也会显示（`danmaku.on_stage`）。投影上不想要时，手机控制台点「弾幕」，或者在舞台电脑上按 `D`，随时关掉、再打开。
+- `danmaku.blocked_words` 里的词：含这些词的评论只有发的人自己看得到，别人收不到。所有评论都会写进服务器日志（Colab 上 ③ 能看到）。
+
 ## 館長介绍（スタッフ紹介）
 
 作者本人不做成展品，而是按美术馆的惯例做成入口背后墙前的一块「スタッフ紹介」展板：上面是館長（你），下面是案内係・琴葉。
@@ -161,7 +167,7 @@ uv run python -m repogallery user purge                               # 删掉�
 - `providers.llm / ingest_llm / live_llm / tts / asr`：任何 OpenAI 兼容 LLM；FishAudio TTS/ASR。密钥用 `api_key_env` 指向 `.env` 里的变量。`live_llm` 沿用 `ingest_llm`，`ingest_llm` 沿用 `llm`，只写要改的字段。
 - `profiles.<名字>`：一组叠加在其余设置上的覆盖值，环境变量或 `.env` 里写 `REPOGALLERY_PROFILE=<名字>` 时生效（写错名字会直接报错）。现在有 `gemini`：把三个 LLM 换成 Gemini，并去掉 DeepSeek 专用的 thinking 参数。本机想试 Gemini 就在 `.env` 加一行 `REPOGALLERY_PROFILE=gemini`。
 - `live_add`：现场添加（开关、预留空画框数、超时）。`guide.code_reading`：读代码总开关。
-- `presence`：来馆者（开关、显示名字、舞台上是否显示、连接上限）。`modes.exhibition.invitation`：入场邀请函。
+- `presence`：来馆者（开关、显示名字、舞台上是否显示、连接上限）。`danmaku`：弹幕（开关、舞台上是否显示、字数、间隔、屏蔽词）。`modes.exhibition.invitation`：入场邀请函。
 - `guide`：名字、人设文件、语音规则、VRM 路径（`assets/private/` 不进 git）、待机动画、允许驱动的表情白名单。
 - `exhibits`：仓库列表。作者也可以在作品仓库根目录放 `.repogallery.yml`（同样的字段），`gallery.yaml` 优先：
 

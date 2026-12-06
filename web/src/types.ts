@@ -20,6 +20,25 @@ export interface GalleryPayload {
   profile?: ProfileInfo | null
   /** Visitors see each other in the hall (/ws/presence). */
   presence?: { enabled: boolean, names: boolean, on_stage: boolean }
+  /** Comments drifting across the screen (gallery.yaml danmaku; rides on /ws/presence). */
+  danmaku?: DanmakuInfo
+}
+
+export interface DanmakuInfo {
+  enabled: boolean
+  /** The presentation stage shows them too (the console or the D key turns them off there). */
+  on_stage: boolean
+  max_chars: number
+  /** Seconds between two comments from one visitor. */
+  cooldown: number
+}
+
+/** A comment from another visitor. */
+export interface Comment {
+  id: string
+  name: string
+  host: boolean
+  text: string
 }
 
 /** Another visitor in the hall (/ws/presence). `at` = the station they look at (null = entrance). */
@@ -42,6 +61,7 @@ export type PresenceMessage
     | { type: 'move', id: string, at: string | null }
     | { type: 'busy', id: string, on: boolean }
     | { type: 'leave', id: string }
+    | ({ type: 'say' } & Comment)
 
 export interface ProfileInfo {
   id: 'profile'
@@ -181,8 +201,9 @@ export type ClientMessage
 // presenter console <-> stage window: BroadcastChannel 'repogallery-show' in one browser,
 // the server relay /ws/show across devices (presentation/link.ts adds a message id `mid`)
 export type ShowChannelMessage
-  = | { kind: 'state', show: ShowState | null, status: GuideStatus, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: LiveStatus | null }
-    | { kind: 'cmd', cmd: 'advance' | 'prev' | 'interrupt' | 'goto' | 'go' | 'say' | 'add' | 'reset-added', index?: number, text?: string }
+  /** state.danmaku: comments shown on the stage (null = the stage shows none). */
+  = | { kind: 'state', show: ShowState | null, status: GuideStatus, recording: boolean, connected: boolean, subtitle: string, mic?: boolean, live?: LiveStatus | null, danmaku?: boolean | null }
+    | { kind: 'cmd', cmd: 'advance' | 'prev' | 'interrupt' | 'goto' | 'go' | 'say' | 'add' | 'reset-added' | 'danmaku', index?: number, text?: string, on?: boolean }
     /** A stage window that was just started takes over; older stage windows stop obeying the console.
      *  `at` = when it started obeying (ms): the newest window wins, on any device. */
     | { kind: 'claim', id: string, at?: number }

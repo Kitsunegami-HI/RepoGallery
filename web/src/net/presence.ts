@@ -1,6 +1,6 @@
 // Visitors in the hall (/ws/presence, PROTOCOL.md). This page reports where it stands once it has
 // entered; until then (and always on the presentation stage) it only watches and counts.
-import type { PresenceMessage, VisitorInfo } from '../types'
+import type { Comment, PresenceMessage, VisitorInfo } from '../types'
 
 export interface PresenceHandlers {
   /** Everyone currently in the hall (on connect / reconnect; [] when the connection drops). */
@@ -9,12 +9,16 @@ export interface PresenceHandlers {
   onMove(id: string, at: string | null): void
   onBusy(id: string, on: boolean): void
   onLeave(id: string): void
+  /** Another visitor's comment (danmaku). */
+  onSay?(c: Comment): void
 }
 
 export interface PresenceSource {
   /** Appear in the hall at a station (null = the entrance). */
   setStation(at: string | null): void
   setBusy(on: boolean): void
+  /** Send a comment to everyone else; false when it cannot go now (not in the hall / offline). */
+  say(text: string): boolean
   close(): void
 }
 
@@ -48,6 +52,10 @@ export class PresenceLink implements PresenceSource {
     window.clearTimeout(this.idleTimer)
     if (on) this.flushBusy()
     else this.idleTimer = window.setTimeout(() => this.flushBusy(), IDLE_AFTER_MS)
+  }
+
+  say(text: string): boolean {
+    return this.at !== undefined && this.send({ type: 'say', text })
   }
 
   close(): void {
@@ -105,6 +113,7 @@ export class PresenceLink implements PresenceSource {
         case 'move': this.h.onMove(msg.id, msg.at); break
         case 'busy': this.h.onBusy(msg.id, msg.on); break
         case 'leave': this.h.onLeave(msg.id); break
+        case 'say': if (typeof msg.text === 'string') this.h.onSay?.(msg); break
       }
     }
     ws.onclose = () => {
@@ -136,6 +145,12 @@ export function mockVisitors(h: PresenceHandlers, stations: () => (string | null
     h.onReset(peers.slice(0, 3).map(p => ({ ...p })))
   }, 600)
   let joined = 3
+  const lines = ['すごい！', 'この美術館おしゃれ', '888888', '琴葉さんの声きれい', 'コードまで読めるの強い', 'StarbloomOrchestra 気になる',
+    'ライブ追加すごかった', 'こんばんは〜', '入口の招待状かわいい', 'どうやって作ったんだろう']
+  const chatter = window.setInterval(() => {
+    const p = peers[Math.floor(Math.random() * joined)]
+    h.onSay?.({ id: p.id, name: p.name, host: p.host, text: lines[Math.floor(Math.random() * lines.length)] })
+  }, 2300)
   const tick = window.setInterval(() => {
     const r = Math.random()
     if (joined < peers.length && r < 0.15) {
@@ -146,5 +161,10 @@ export function mockVisitors(h: PresenceHandlers, stations: () => (string | null
     if (r < 0.6) h.onMove(p.id, (p.at = pick()))
     else h.onBusy(p.id, (p.busy = !p.busy))
   }, 2600)
-  return { setStation: () => undefined, setBusy: () => undefined, close: () => window.clearInterval(tick) }
+  return {
+    setStation: () => undefined,
+    setBusy: () => undefined,
+    say: () => true,
+    close: () => { window.clearInterval(tick); window.clearInterval(chatter) },
+  }
 }

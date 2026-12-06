@@ -213,6 +213,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .chat-input:focus { border-color: var(--lav); box-shadow: 0 0 0 3px rgba(168, 144, 216, 0.2); }
 .chat-send { width: 38px; height: 38px; flex: none; border-radius: 50%; border: none; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--lav), #8f75c8); }
+.chat-tabs { display: flex; gap: 4px; min-width: 0; }
+.chat-tab {
+  border: none; background: none; padding: 4px 8px 5px; border-radius: 10px; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 700; color: var(--ink-soft); white-space: nowrap;
+}
+.chat-tab.active { color: var(--ink); box-shadow: inset 0 -2px 0 #d9a748; }
+.chat-tab:not(.active):hover { color: var(--ink); background: rgba(255, 255, 255, 0.5); }
+.chat.commenting .chat-log { display: none; }
+.chat.commenting .mic { display: none; }
+.chat.commenting .chat-toggle { visibility: hidden; }
+.chat.commenting .chat-send { background: linear-gradient(135deg, #e0b35c, #c48a2f); }
+.chat.commenting .chat-input:focus { border-color: #d9a748; box-shadow: 0 0 0 3px rgba(217, 167, 72, 0.22); }
+.chat-send.cooling { opacity: 0.45; }
 .mic {
   position: relative; width: 46px; height: 46px; flex: none; border-radius: 50%; border: none;
   color: #fff; background: linear-gradient(135deg, #e7a1b4, var(--rose));
@@ -388,6 +401,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ── 弾幕 (comments drifting across) ──────────────── */
+.danmaku {
+  position: absolute; left: 0; right: 0; top: 76px; height: 44vh; overflow: hidden; pointer-events: none;
+  font-size: clamp(18px, 1.6vw, 28px); opacity: 0; transition: opacity 0.6s var(--ease);
+}
+.entered .danmaku { opacity: 1; }
+.danmaku.off { display: none; }
+.dm-item {
+  position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform;
+  font-weight: 700; line-height: 1.5; letter-spacing: 0.02em; color: #fff;
+  text-shadow: 0 0 2px rgba(38, 24, 48, 0.95), 0 0 5px rgba(38, 24, 48, 0.6), 1px 1px 2px rgba(38, 24, 48, 0.85);
+}
+.dm-mine { padding: 0 10px; border: 2px solid rgba(255, 255, 255, 0.92); border-radius: 10px; background: rgba(122, 90, 184, 0.3); }
+.dm-host { color: #ffe3a3; }
+.mode-presentation .danmaku { top: 92px; height: 40vh; font-size: clamp(24px, 2.1vw, 40px); }
+@media (max-width: 900px) { .mode-exhibition .danmaku { top: 200px; height: 30vh; } }
 
 /* ── login page + who is signed in ─────────────────── */
 .login { position: fixed; }

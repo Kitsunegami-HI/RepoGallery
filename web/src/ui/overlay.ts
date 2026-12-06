@@ -16,6 +16,8 @@ export interface OverlayCallbacks {
   onPttStart(): void
   onPttEnd(): void
   onLogout(): void
+  /** Send a comment (danmaku) to everyone; false when it cannot go now. Omitted = no comment tab. */
+  onComment?(text: string): boolean
 }
 
 type DemoOpen = Extract<UiCommand, { action: 'demo.open' }>
@@ -404,19 +406,41 @@ export class Overlay {
   // ── chat ──────────────────────────────────────────────────────
   private buildChat(): void {
     this.log = h('div', { class: 'chat-log' })
-    this.input = h('input', { class: 'chat-input', type: 'text', placeholder: `${this.g.guide.name}に質問する…`, enterkeyhint: 'send' }) as HTMLInputElement
+    const askHint = `${this.g.guide.name}に質問する…`
+    this.input = h('input', { class: 'chat-input', type: 'text', placeholder: askHint, enterkeyhint: 'send' }) as HTMLInputElement
+    // comments (弾幕): the same box sends a line that drifts across everyone's screen
+    const dm = this.g.danmaku?.enabled && this.cb.onComment ? this.g.danmaku : null
+    let commenting = false
+    let readyAt = 0
+    const sendBtn = h('button', { class: 'chat-send', title: '送信' }, '↑') as HTMLButtonElement
     const send = () => {
       const v = this.input!.value.trim()
       if (!v) return
+      if (commenting && dm) {
+        const wait = readyAt - Date.now()
+        if (wait > 0) {
+          this.toast(`次のコメントまで あと ${Math.ceil(wait / 1000)} 秒`)
+          return
+        }
+        if (!this.cb.onComment!(v)) {
+          this.toast('いまはコメントを送れません（接続を待っています）')
+          return
+        }
+        this.input!.value = ''
+        readyAt = Date.now() + dm.cooldown * 1000
+        sendBtn.classList.add('cooling')
+        window.setTimeout(() => sendBtn.classList.remove('cooling'), dm.cooldown * 1000)
+        return
+      }
       this.input!.value = ''
       this.cb.onAsk(v)
     }
+    sendBtn.addEventListener('click', send)
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) send()
       e.stopPropagation()
     })
     this.input.addEventListener('keyup', e => e.stopPropagation())
-    const sendBtn = h('button', { class: 'chat-send', title: '送信', onclick: send }, '↑')
     const pttEnabled = this.g.modes.exhibition.mic !== 'off'
     if (pttEnabled) {
       this.mic = h('button', { class: 'mic', title: '押している間だけ話せます（Space）' },
@@ -458,7 +482,25 @@ export class Overlay {
       })
     }
     const toggle = h('button', { class: 'chat-toggle', title: '開く／閉じる' }, '▾')
-    const header = h('div', { class: 'chat-head' }, h('span', { class: 'chat-title', text: `${this.g.guide.name}とおしゃべり` }), toggle)
+    let title: HTMLElement = h('span', { class: 'chat-title', text: `${this.g.guide.name}とおしゃべり` })
+    if (dm) {
+      const askTab = h('button', { class: 'chat-tab active', type: 'button', text: `${this.g.guide.name}とおしゃべり` })
+      const sayTab = h('button', { class: 'chat-tab', type: 'button', title: 'みんなの画面にコメントが流れます', text: 'コメント' })
+      const setMode = (c: boolean) => {
+        commenting = c
+        askTab.classList.toggle('active', !c)
+        sayTab.classList.toggle('active', c)
+        this.chat!.classList.toggle('commenting', c)
+        this.input!.placeholder = c ? `コメントを流す…（${dm.max_chars} 文字まで）` : askHint
+        if (c) this.input!.maxLength = dm.max_chars
+        else this.input!.removeAttribute('maxlength')
+        this.input!.focus()
+      }
+      askTab.addEventListener('click', () => setMode(false))
+      sayTab.addEventListener('click', () => setMode(true))
+      title = h('div', { class: 'chat-tabs' }, askTab, sayTab)
+    }
+    const header = h('div', { class: 'chat-head' }, title, toggle)
     this.chat = h('section', { class: 'chat collapsed' }, header, this.log, h('div', { class: 'chat-row' }, this.input, sendBtn, this.mic))
     toggle.addEventListener('click', () => this.chat!.classList.toggle('collapsed'))
     this.root.appendChild(this.chat)

@@ -219,6 +219,12 @@ export class Ghosts {
     if (g) g.info.busy = on
   }
 
+  /** A short glow when this visitor sends a comment (it fades back like the talking glow). */
+  flash(id: string): void {
+    const g = this.ghosts.get(id)
+    if (g && !g.leaving) g.glow = Math.max(g.glow, 1.6)
+  }
+
   leave(id: string): void {
     const g = this.ghosts.get(id)
     if (!g || g.leaving) return

@@ -89,5 +89,6 @@ export function mockGallery(): GalleryPayload {
     },
     exhibits,
     presence: { enabled: true, names: true, on_stage: true },
+    danmaku: { enabled: true, on_stage: true, max_chars: 40, cooldown: 3 },
   }
 }
