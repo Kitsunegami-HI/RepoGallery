@@ -56,12 +56,12 @@ class Show:
             lines.append("舞台全体の注意事項:\n" + self.notes.strip())
         lines.append("進行表（この順で進む。台詞は決まっていない。各場面の狙いだけ守る）:")
         for b in self.beats:
-            who = "琴葉から" if b.lead == "guide" else "作者から"
+            who = "琴葉から" if b.lead == "guide" else "発表者から"
             line = f"{b.index + 1}. 「{b.title}」({who}) 狙い: {b.goal}"
             if b.add_repo:
                 line += " ／ この場面で新しい作品が目の前で展示に加わる"
             if b.presenter:
-                line += f" ／ 作者の予定の台詞: {b.presenter}"
+                line += f" ／ 発表者の予定の台詞: {b.presenter}"
             lines.append(line)
         return "\n".join(lines)
 

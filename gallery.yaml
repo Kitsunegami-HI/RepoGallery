@@ -2,9 +2,9 @@
 # 改完重启后端（或 POST /api/reload）生效。
 
 site:
-  title: Kitsunegami Gallery
+  title: Kitsune Gallery
   subtitle: GitHub リポジトリの展覧会
-  owner: Kitsunegami
+  owner: Kitsune
   language: ja                     # 导览语言（提示词/字幕/展品卡生成都用它）
   profile_file: profile.yaml       # 館長（作者）介绍：入口的「スタッフ紹介」展板 + 琴葉介绍你时的依据
 
@@ -86,8 +86,8 @@ guide:
 auth:
   enabled: true
   protect: site                    # site = 整个网站都要先登录（同 ハンズオン）| owner = 访客自由参观，只有发表模式/控制台/现场添加要登录
-  admins: []                       # 发表者（admin）的账号名，例如 [kitsunegami]；空 = 第一个账号就是 admin
-  username: kitsunegami            # 还没有账号时自动创建的第一个账号名（admins 不空时用 admins 的第一个）
+  admins: []                       # 发表者（admin）的账号名，例如 [kitsune]；空 = 第一个账号就是 admin
+  username: kitsune                # 还没有账号时自动创建的第一个账号名（admins 不空时用 admins 的第一个）
   session_hours: 12                # 登录保持多久（小时）
   signup: true                     # 登录页多一个「はじめての方」：访客当场自己注册（只会是参观者，绝不会成为 admin）。
                                    # /login.html?signup=1 直接打开注册表单（可做成二维码）。false = 只能用 user add 发账号
@@ -106,7 +106,7 @@ live_add:
       code: true                   # 提问环节读她自己的代码。公开仓库本来就能读，写上是为了改回私有时也照样能读
       aliases: [RepoGallery, レポギャラリー, この美術館]
       guide:
-        emphasize: [この美術館そのものが作品であること, 返事の速さ（文ごとに音声合成して先に話し始める）, 技術的な質問には自分のソースコードを読んで答えられること]
+        emphasize: [この美術館そのものが作品であること, リアルタイムな音声でのやり取り, 技術的な質問には自分のソースコードを読んで答えられること]
         audience: エンジニアと採用担当
 
 # ── 来馆者（访客能看到彼此）──────────────────────────────────────

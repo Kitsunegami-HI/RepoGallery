@@ -87,15 +87,16 @@ class Profile:
         if not d.get("name"):
             return ""
         reading = f"（読み方: {d['reading']}。話すときはこの読み方を使う）" if d.get("reading") else ""
+        call_name = f"{d.get('reading') or d['name']}さん"
         lines = [f"名前: {d['name']}{reading}",
-                 f"肩書き: {d.get('role') or '館長'}。この美術館の作者で、あなたの上司。呼ぶときは「作者さん」。"]
+                 f"肩書き: {d.get('role') or '館長'}。この美術館の作者で、発表の相方。呼ぶときは「{call_name}」。"]
         if d.get("tagline"):
             lines.append(f"ひとこと: {d['tagline']}")
         if d.get("greeting"):
             lines.append("入口のパネルに載っているごあいさつ: " + " ".join(str(d["greeting"]).split()))
         about = [str(a) for a in d.get("about") or [] if str(a).strip()]
         if about:
-            lines.append("作者さんについての事実（ここに書いていないことは話さない。推測もしない）:\n"
+            lines.append(f"{call_name}についての事実（ここに書いていないことは話さない。推測もしない）:\n"
                          + "\n".join(f"- {a}" for a in about))
         if d.get("skills"):
             lines.append("得意なこと: " + "、".join(map(str, d["skills"])))

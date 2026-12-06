@@ -16,7 +16,7 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
   return el
 }
 
-/** "Kitsunegami Gallery" → "KG" (a monogram for the seal). */
+/** "Kitsune Gallery" → "KG" (a monogram for the seal). */
 function monogram(title: string): string {
   const letters = title.split(/[\s\-_]+/).map(w => w.match(/[A-Za-z0-9]/)?.[0] ?? '').join('').toUpperCase()
   return letters.slice(0, 2) || '✦'

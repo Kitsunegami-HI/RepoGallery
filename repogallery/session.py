@@ -311,7 +311,7 @@ class GuideSession:
     async def _greet(self) -> None:
         user = self.user
         if user and user["role"] == "owner":
-            await self._speak(prompts.GREET_OWNER, record_user="（作者さんがログインして入館した）")
+            await self._speak(prompts.GREET_OWNER, record_user="（館長がログインして入館した）")
         elif user:
             name = user["display"] or user["name"]
             await self._speak(prompts.GREET_USER.format(name=name), record_user=f"（{name}さんがログインして入館した）")
@@ -413,7 +413,7 @@ class GuideSession:
                     await self.focus_now(named)
             if presenter_text:
                 content = prompts.BEAT_PRESENTER.format(text=presenter_text, title=beat.title, goal=beat.goal)
-                record = f"作者「{presenter_text}」"
+                record = f"発表者「{presenter_text}」"
             else:
                 content = prompts.BEAT_GUIDE_LEAD.format(title=beat.title, goal=beat.goal)
                 record = f"（場面「{beat.title}」）"
@@ -462,7 +462,7 @@ class GuideSession:
             if react is None:
                 await self.send_json("status", state="idle")
                 return False
-            return await self._speak(react + f"\n（※新しい作品は追加できなかった: {exc}。慌てず一言で作者さんに返す）",
+            return await self._speak(react + f"\n（※新しい作品は追加できなかった: {exc}。慌てず一言で発表者に返す）",
                                      record_user=record)
         await self.focus_now(job.id)  # the camera flies to the empty frame where it will appear
         if job.existing:
@@ -470,7 +470,7 @@ class GuideSession:
             return await self._speak(prompts.LIVE_EXISTING.format(title=title), record_user=record or f"（{job.repo} を追加しようとした）")
         if not job.resumed:  # a resumed job already had its reaction: go straight to waiting / introducing
             if not await self._speak(react or prompts.LIVE_REACT.format(repo=job.repo),
-                                     record_user=record or f"（作者さんが {job.repo} を展示に加えた）"):
+                                     record_user=record or f"（発表者が {job.repo} を展示に加えた）"):
                 return False
         if job.running:
             await self.send_json("status", state="thinking")
